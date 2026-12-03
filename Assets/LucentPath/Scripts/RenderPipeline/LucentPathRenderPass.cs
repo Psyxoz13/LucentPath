@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -6,10 +5,11 @@ using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
-    public class LucentPathRenderPass : ScriptableRenderPass
+    public class LucentPathRenderPass : LucentPathUrpCameraPass
     {
-        private readonly Dictionary<EntityId, Camera> _suppressedSkyboxes = new();
+        private readonly LucentPathRendererSettings _settings;
         private LucentPathRenderer _renderer;
+        private bool _isUnsupportedLogged;
 
         private class PassData
         {
@@ -17,52 +17,53 @@ namespace LucentPath.Rendering
             public UniversalCameraData CameraData;
             public CullingResults CullingResults;
             public TextureHandle Target;
+            public LucentCameraRenderSettings Settings;
         }
 
-        public LucentPathRenderPass()
+        internal LucentPathRenderPass(LucentPathRendererSettings settings)
         {
+            _settings = settings;
             profilingSampler = new ProfilingSampler("LucentPath");
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
-            requiresIntermediateTexture = true;
+            if (_settings != null)
+                _settings.OnValidated += ReleaseRenderer;
         }
 
-        public void SetRenderer(LucentPathRenderer renderer)
+        public override bool Prepare()
         {
-            _renderer = renderer;
-        }
-
-        internal void SuppressCameraSkybox(Camera camera)
-        {
-            if (camera.clearFlags == CameraClearFlags.Skybox)
+            if (_renderer != null)
+                return true;
+            if (_settings == null)
+                return false;
+            if (!LucentPathRenderer.IsSupported)
             {
-                _suppressedSkyboxes[camera.GetEntityId()] = camera;
-                camera.clearFlags = CameraClearFlags.SolidColor;
+                if (!_isUnsupportedLogged)
+                {
+                    Debug.LogError("LucentPath requires compute shaders, hardware ray tracing and inline ray tracing support.", _settings);
+                    _isUnsupportedLogged = true;
+                }
+                return false;
             }
+
+            _renderer = new LucentPathRenderer(_settings);
+            return true;
         }
 
-        internal void RestoreCameraSkybox(Camera camera)
+        public override void BeginFrame() => _renderer?.BeginFrame();
+
+        public override void EndFrame() => _renderer?.EndFrame();
+
+        public override void Dispose()
         {
-            if (_suppressedSkyboxes.Count != 0 && camera != null && _suppressedSkyboxes.Remove(camera.GetEntityId()))
-            {
-                RestoreSkyboxClearFlags(camera);
-            }
+            if (_settings != null)
+                _settings.OnValidated -= ReleaseRenderer;
+            ReleaseRenderer();
         }
 
-        internal void RestorePendingSkyboxes()
+        private void ReleaseRenderer()
         {
-            foreach (Camera camera in _suppressedSkyboxes.Values)
-            {
-                RestoreSkyboxClearFlags(camera);
-            }
-            _suppressedSkyboxes.Clear();
-        }
-
-        private static void RestoreSkyboxClearFlags(Camera camera)
-        {
-            if (camera != null && camera.clearFlags == CameraClearFlags.SolidColor)
-            {
-                camera.clearFlags = CameraClearFlags.Skybox;
-            }
+            _renderer?.Dispose();
+            _renderer = null;
         }
 
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
@@ -70,7 +71,6 @@ namespace LucentPath.Rendering
             var resourceData = frameData.Get<UniversalResourceData>();
             var cameraData = frameData.Get<UniversalCameraData>();
             var renderingData = frameData.Get<UniversalRenderingData>();
-            RestoreCameraSkybox(cameraData.camera);
 
             using (var builder = renderGraph.AddUnsafePass<PassData>(passName, out PassData passData, profilingSampler))
             {
@@ -78,6 +78,7 @@ namespace LucentPath.Rendering
                 passData.CameraData = cameraData;
                 passData.CullingResults = renderingData.cullResults;
                 passData.Target = resourceData.activeColorTexture;
+                passData.Settings = _renderer.ResolveCameraSettings(cameraData.camera, VolumeManager.instance.stack);
 
                 builder.UseTexture(passData.Target, AccessFlags.WriteAll);
                 builder.AllowPassCulling(false);
@@ -98,7 +99,8 @@ namespace LucentPath.Rendering
                 target,
                 data.CameraData.IsHandleYFlipped(target),
                 descriptor.width,
-                descriptor.height);
+                descriptor.height,
+                data.Settings);
         }
     }
 }

@@ -263,7 +263,7 @@ namespace LucentPath.Upscale.DLSS
         public readonly int InputHeight;
         public readonly int OutputWidth;
         public readonly int OutputHeight;
-        public readonly Vector2 JitterDeviceOffset;
+        public readonly Vector2 JitterPixels;
 
         public bool IsMotionVectorsLowResolution =>
             InputWidth != OutputWidth ||
@@ -279,7 +279,7 @@ namespace LucentPath.Upscale.DLSS
             int inputHeight,
             int outputWidth,
             int outputHeight,
-            Vector2 jitterDeviceOffset,
+            Vector2 jitterPixels,
             RenderTexture exposure1x1 = null,
             RenderTexture transparencyMask = null,
             RenderTexture biasColorMask = null)
@@ -292,7 +292,7 @@ namespace LucentPath.Upscale.DLSS
             InputHeight = inputHeight;
             OutputWidth = outputWidth;
             OutputHeight = outputHeight;
-            JitterDeviceOffset = jitterDeviceOffset;
+            JitterPixels = jitterPixels;
             Exposure1x1 = exposure1x1;
             TransparencyMask = transparencyMask;
             BiasColorMask = biasColorMask;
@@ -464,6 +464,7 @@ namespace LucentPath.Upscale.DLSS
         }
 
         public static string LastError => _lastError;
+        internal static bool IsInitialized => _isInitialized;
 
         public static bool TryInitialize(DlssSettings settings, out string error)
         {
@@ -835,8 +836,8 @@ namespace LucentPath.Upscale.DLSS
 
             _context.executeData.invertXAxis = (uint)settings.InvertMotionVectorX;
             _context.executeData.invertYAxis = (uint)settings.InvertMotionVectorY;
-            _context.executeData.jitterOffsetX = inputs.JitterDeviceOffset.x;
-            _context.executeData.jitterOffsetY = inputs.JitterDeviceOffset.y;
+            _context.executeData.jitterOffsetX = inputs.JitterPixels.x;
+            _context.executeData.jitterOffsetY = inputs.JitterPixels.y;
 
             Vector2 mvScale = ResolveMotionVectorApiScale(settings, inputs.InputWidth, inputs.InputHeight);
 
@@ -882,16 +883,14 @@ namespace LucentPath.Upscale.DLSS
             switch (settings.MotionVectorSpace)
             {
                 case LucentPathDlssMotionVectorSpace.PixelSpace:
-                    return new Vector2(
-                        1.0f / Mathf.Max(1, inputWidth),
-                        1.0f / Mathf.Max(1, inputHeight));
+                    return Vector2.one;
 
                 case LucentPathDlssMotionVectorSpace.UvSpace:
-                    return new Vector2(2.0f, 2.0f);
+                    return new Vector2(inputWidth, inputHeight);
 
                 case LucentPathDlssMotionVectorSpace.NormalizedDeviceCoordinates:
                 default:
-                    return Vector2.one;
+                    return new Vector2(inputWidth * 0.5f, inputHeight * 0.5f);
             }
         }
 

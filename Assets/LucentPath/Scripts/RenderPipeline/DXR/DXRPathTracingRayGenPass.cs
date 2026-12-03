@@ -11,6 +11,8 @@ namespace LucentPath.Rendering
         private readonly DXRKernelLibrary _kernels;
 
         private const int DefaultThreadGroupSize = 8;
+        private const int PathReusePairDistance = 2;
+        private const int PathReuseCellGroups = DXRCameraResourceCache.PathReuseCellCount / 64;
         private const int PathPlaneUnsplit = 0;
         private const int PathPlaneMain = 1;
         private const int PathPlaneDeltaReflection = 2;
@@ -23,6 +25,7 @@ namespace LucentPath.Rendering
         private static readonly CustomSampler _primaryShadeMarker = CustomSampler.Create("LucentPath.DXR.Shade.Primary", true);
         private static readonly CustomSampler _bounceShadeMarker = CustomSampler.Create("LucentPath.DXR.Shade.Bounce", true);
         private static readonly CustomSampler _deltaReflectionPlaneMarker = CustomSampler.Create("LucentPath.DXR.DeltaReflectionPlane", true);
+        private static readonly CustomSampler _pathReuseMarker = CustomSampler.Create("LucentPath.DXR.SpatialPathReuse", true);
         private static readonly uint[] _deltaReflectionArgsReset = { 0u, 1u, 1u };
 
         public DXRPathTracingRayGenPass(DXRPipelineResources context, DXRKernelLibrary kernels)
@@ -50,15 +53,20 @@ namespace LucentPath.Rendering
             CameraLensState lensState,
             Vector3 cameraWorldPos,
             int frameIndex,
-            bool hasValidHistory)
+            bool hasValidHistory,
+            bool useRayReconstruction,
+            bool useFrameCameraJitter,
+            bool usePresampledEnvironment)
         {
             cmd.BeginSample(_marker);
 
             {
-                var samplesPerPixel = Mathf.Max(1, _resources.Asset.PathTracingSettings.SamplesPerPixel);
-                var surfaceBounces = Mathf.Max(1, _resources.Asset.PathTracingSettings.SurfaceBounces);
-                var reflectionBounces = Mathf.Max(1, _resources.Asset.PathTracingSettings.ReflectionBounces);
-                var transmissionBounces = Mathf.Max(1, _resources.Asset.PathTracingSettings.TransmissionBounces);
+                cmd.SetGlobalInt(UseFrameCameraJitterProperty, useFrameCameraJitter ? 1 : 0);
+                bool useCheckerboard = !useRayReconstruction && _resources.Asset.CheckerboardSettings.IsEnabled;
+                var samplesPerPixel = state.FrameSettings.SamplesPerPixel;
+                var surfaceBounces = state.FrameSettings.SurfaceBounces;
+                var reflectionBounces = state.FrameSettings.ReflectionBounces;
+                var transmissionBounces = state.FrameSettings.TransmissionBounces;
                 var groupsX = Mathf.CeilToInt(state.Width / (float)DefaultThreadGroupSize);
                 var groupsY = Mathf.CeilToInt(state.Height / (float)DefaultThreadGroupSize);
                 var shadeNeededGroups = Mathf.CeilToInt(state.Width * state.Height / 64f);
@@ -90,7 +98,7 @@ namespace LucentPath.Rendering
                         isOrthographic,
                         lensState,
                         frameIndex,
-                        hasValidHistory);
+                        hasValidHistory, useCheckerboard);
                 }
 
                 cmd.SetRenderTarget(state.FrameSurfaceSignalSum.nameID);
@@ -132,8 +140,7 @@ namespace LucentPath.Rendering
                 cmd.SetRenderTarget(state.TransmissionGuideEvent.Event3.nameID);
                 cmd.ClearRenderTarget(false, true, Color.clear);
 
-                _kernels.BindResolveSecondaryGuideResources(cmd, state);
-                _kernels.BindTemporalAccumulationResources(cmd, state);
+                _kernels.BindResolveSecondaryGuideResources(cmd, state, lightCount);
 
                 _kernels.SetFrameRayTracingParameters(
                     cmd,
@@ -154,7 +161,7 @@ namespace LucentPath.Rendering
                     isOrthographic,
                     lensState,
                     frameIndex,
-                    hasValidHistory);
+                    hasValidHistory, useCheckerboard);
 
                 cmd.SetRayTracingAccelerationStructure(shader, "_RayTracingAccelerationStructure", _resources.RTAS);
                 cmd.SetRayTracingBufferParam(shader, "_Lights", _resources.LightBuffer);
@@ -163,7 +170,7 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingBufferParam(shader, PathFlagsProperty, state.PathFlagsBuffer);
                 cmd.SetRayTracingBufferParam(shader, HitGBufferProperty, state.HitGBuffer);
                 cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
-                cmd.SetRayTracingBufferParam(shader, DeltaReflectionPathIndicesProperty, state.DeltaReflectionPathIndicesBuffer);
+                cmd.SetRayTracingBufferParam(shader, DeltaReflectionPrimaryHitsProperty, state.DeltaReflectionPrimaryHitsBuffer);
                 cmd.SetRayTracingBufferParam(shader, DeltaReflectionArgsProperty, state.DeltaReflectionArgsBuffer);
 
                 if (_resources.MaterialCache != null)
@@ -191,7 +198,7 @@ namespace LucentPath.Rendering
                     cmd.SetRayTracingIntParam(
                         shader,
                         "_RadianceCacheCapacity",
-                        state.RadianceCacheBuffer.count / DXRCameraResourceCache.RadianceCacheEntryStride);
+                        state.RadianceCacheCapacity);
 
                     cmd.SetRayTracingIntParam(shader, "_RadianceCacheEnabled", guidingSettings != null && guidingSettings.IsEnabled ? 1 : 0);
 
@@ -309,6 +316,14 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingShaderPass(shader, "RayTracing");
 
                 var shadeActive = _resources.ShadeAdvance.Compute != null;
+                var compactActive = shadeActive && _resources.CompactPaths.Compute != null && _resources.ClearPathArgs.Compute != null;
+                bool pathReuseActive = compactActive && surfaceBounces >= 2 && state.PathReuseScratch != null && state.PathReuseCells != null &&
+                    _resources.ClearPathReuse.Compute != null && _resources.BeginPathReuse.Compute != null &&
+                    _resources.FinishPathReuse.Compute != null && _resources.ResolvePathReuse.Compute != null &&
+                    _resources.Asset.PathReuseSettings?.IsEnabled == true;
+                if (pathReuseActive)
+                    BindPathReuse(cmd, state);
+                state.WasPathReuseActive = pathReuseActive;
 
                 if (shadeActive)
                 {
@@ -317,6 +332,7 @@ namespace LucentPath.Rendering
                         _resources.Asset.PathTracingSettings.LightNeeRisCandidates <= 1);
                     _kernels.BindPathTracingResources(cmd, state, _resources.ShadeNee);
                     _kernels.BindPathTracingResources(cmd, state, _resources.ShadeAdvance);
+                    cmd.SetComputeIntParam(_resources.ShadeAdvance.Compute, PathReusePairDistanceProperty, pathReuseActive ? PathReusePairDistance : 0);
                     cmd.SetComputeIntParam(_resources.ShadeNee.Compute, ShadeDispatchStrideProperty, shadeDispatchStride);
                     cmd.SetComputeBufferParam(_resources.ShadeNee.Compute, _resources.ShadeNee.Kernel, HitGBufferProperty, state.HitGBuffer);
                     cmd.SetComputeBufferParam(_resources.ShadeAdvance.Compute, _resources.ShadeAdvance.Kernel, HitGBufferProperty, state.HitGBuffer);
@@ -338,8 +354,6 @@ namespace LucentPath.Rendering
                         cmd.SetComputeIntParam(_resources.ShadeAdvance.Compute, MaterialCacheCapacityProperty, _resources.MaterialCache.count);
                     }
                 }
-
-                var compactActive = shadeActive && _resources.CompactPaths.Compute != null && _resources.ClearPathArgs.Compute != null;
 
                 if (compactActive)
                 {
@@ -412,15 +426,20 @@ namespace LucentPath.Rendering
                         state.DispatchArgsBuffer);
                 }
 
-                var sampleIndexBase = state.SampleCount * samplesPerPixel;
+                var sampleIndexBase = state.NextPathSampleIndex;
                 var dispatchBounces = Mathf.Max(surfaceBounces, Mathf.Max(reflectionBounces, transmissionBounces));
 
+                var environmentKeyword = usePresampledEnvironment
+                    ? new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_ENVIRONMENT_PRESAMPLED")
+                    : default;
                 for (var sample = 0; sample < samplesPerPixel; sample++)
                 {
-                    var currentSampleIndex = sampleIndexBase + sample;
+                    var currentSampleIndex = unchecked(sampleIndexBase + sample);
                     var writePrimaryGuides = sample == 0 ? 1 : 0;
 
                     cmd.SetGlobalInt(PathPlaneProperty, PathPlaneMain);
+                    if (usePresampledEnvironment)
+                        cmd.SetKeyword(_resources.ShadeNee.Compute, environmentKeyword, true);
                     cmd.SetBufferData(state.DeltaReflectionArgsBuffer, _deltaReflectionArgsReset);
                     cmd.SetRayTracingIntParam(shader, CurrentSampleIndexProperty, currentSampleIndex);
                     cmd.SetRayTracingIntParam(shader, UseCompactPathsProperty, 0);
@@ -442,8 +461,11 @@ namespace LucentPath.Rendering
                         groupsX,
                         groupsY,
                         shadeGroupsX,
-                        shadeGroupsY);
+                        shadeGroupsY,
+                        pathReuseActive);
 
+                    if (usePresampledEnvironment)
+                        cmd.SetKeyword(_resources.ShadeNee.Compute, environmentKeyword, false);
                     cmd.SetGlobalInt(PathPlaneProperty, PathPlaneDeltaReflection);
                     cmd.SetRayTracingIntParam(shader, UseCompactPathsProperty, 0);
 
@@ -499,18 +521,64 @@ namespace LucentPath.Rendering
 
                 cmd.EndSample(_resolveSecondaryGuidesMarker);
 
-                _kernels.DispatchCheckerboardResolve(cmd, state, groupsX, groupsY);
-
-                cmd.BeginSample(_accumulateMarker);
-                _kernels.DispatchAccumulateFrame(cmd, state, groupsX, groupsY);
-                cmd.EndSample(_accumulateMarker);
+                if (useCheckerboard)
+                    _kernels.DispatchCheckerboardResolve(cmd, state, groupsX, groupsY);
             }
 
             cmd.EndSample(_marker);
         }
 
+        public void DispatchAccumulation(CommandBuffer cmd, CameraState state, int groupsX, int groupsY, bool resetHistory)
+        {
+            if (resetHistory)
+            {
+                var compute = _resources.AccumulateFrame.Compute;
+                cmd.SetComputeIntParam(compute, HasValidHistoryProperty, 0);
+                cmd.SetComputeIntParam(compute, AccumulationSampleCountProperty, 0);
+            }
+
+            _kernels.BindTemporalAccumulationResources(cmd, state);
+            cmd.BeginSample(_accumulateMarker);
+            _kernels.DispatchAccumulateFrame(cmd, state, groupsX, groupsY);
+            cmd.EndSample(_accumulateMarker);
+        }
+
         public void Dispose()
         { }
+
+        private void BindPathReuse(CommandBuffer cmd, CameraState state)
+        {
+            var clear = _resources.ClearPathReuse;
+            var begin = _resources.BeginPathReuse;
+            var finish = _resources.FinishPathReuse;
+            var resolve = _resources.ResolvePathReuse;
+            cmd.SetComputeIntParam(begin.Compute, WidthProperty, state.Width);
+            cmd.SetComputeIntParam(begin.Compute, HeightProperty, state.Height);
+            cmd.SetComputeIntParam(begin.Compute, PathReusePairDistanceProperty, PathReusePairDistance);
+            cmd.SetComputeIntParam(finish.Compute, WidthProperty, state.Width);
+            cmd.SetComputeIntParam(finish.Compute, HeightProperty, state.Height);
+            cmd.SetComputeIntParam(finish.Compute, PathReusePairDistanceProperty, PathReusePairDistance);
+
+            if (!state.WasPathReuseActive || state.NextPathSampleIndex == 0)
+            {
+                cmd.SetComputeBufferParam(clear.Compute, clear.Kernel, PathReuseCellsProperty, state.PathReuseCells);
+                DXRKernelLibrary.DispatchCompute(cmd, clear, PathReuseCellGroups, 1);
+            }
+
+            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, PathReuseScratchProperty, state.PathReuseScratch);
+            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, PathReuseCellsProperty, state.PathReuseCells);
+            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, PathFlagsProperty, state.PathFlagsBuffer);
+            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, HitGBufferProperty, state.HitGBuffer);
+            cmd.SetComputeTextureParam(begin.Compute, begin.Kernel, PathReuseSurfaceSumProperty, state.FrameSurfaceSignalSum.nameID);
+            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
+            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, DispatchArgsProperty, state.DispatchArgsBuffer);
+            cmd.SetComputeBufferParam(finish.Compute, finish.Kernel, PathReuseScratchProperty, state.PathReuseScratch);
+            cmd.SetComputeBufferParam(finish.Compute, finish.Kernel, PathReuseCellsProperty, state.PathReuseCells);
+            cmd.SetComputeBufferParam(finish.Compute, finish.Kernel, PathFlagsProperty, state.PathFlagsBuffer);
+            cmd.SetComputeTextureParam(finish.Compute, finish.Kernel, PathReuseSurfaceSumProperty, state.FrameSurfaceSignalSum.nameID);
+            cmd.SetComputeBufferParam(resolve.Compute, resolve.Kernel, PathReuseScratchProperty, state.PathReuseScratch);
+            cmd.SetComputeBufferParam(resolve.Compute, resolve.Kernel, PathReuseCellsProperty, state.PathReuseCells);
+        }
 
         private void DispatchPathPlane(
             CommandBuffer cmd,
@@ -524,7 +592,8 @@ namespace LucentPath.Rendering
             int groupsX,
             int groupsY,
             int shadeGroupsX,
-            int shadeGroupsY)
+            int shadeGroupsY,
+            bool pathReuseActive = false)
         {
             if (shadeActive)
             {
@@ -538,6 +607,23 @@ namespace LucentPath.Rendering
 
                 DispatchShadeBuckets(cmd, state, compactActive, shadeGroupsX, shadeGroupsY);
                 cmd.EndSample(_primaryShadeMarker);
+            }
+
+            int reuseGroupsX = 0;
+            int reuseGroupsY = 0;
+            if (pathReuseActive)
+            {
+                bool vertical = (currentSampleIndex & 2) != 0;
+                int axis = vertical ? state.Height : state.Width;
+                const int span = PathReusePairDistance * 2;
+                int pairThreads = axis / span * PathReusePairDistance + Mathf.Min(axis % span, PathReusePairDistance);
+                reuseGroupsX = vertical ? groupsX : Mathf.CeilToInt(pairThreads / (float)DefaultThreadGroupSize);
+                reuseGroupsY = vertical ? Mathf.CeilToInt(pairThreads / (float)DefaultThreadGroupSize) : groupsY;
+                cmd.BeginSample(_pathReuseMarker);
+                DXRKernelLibrary.DispatchCompute(cmd, _resources.ClearPathArgs, 1, 1);
+                cmd.SetComputeIntParam(_resources.BeginPathReuse.Compute, CurrentSampleIndexProperty, currentSampleIndex);
+                DXRKernelLibrary.DispatchCompute(cmd, _resources.BeginPathReuse, reuseGroupsX, reuseGroupsY);
+                cmd.EndSample(_pathReuseMarker);
             }
 
             for (var bounce = firstBounce; bounce <= dispatchBounces; bounce++)
@@ -575,6 +661,15 @@ namespace LucentPath.Rendering
 
                 DispatchShadeBuckets(cmd, state, compactActive, shadeGroupsX, shadeGroupsY);
                 cmd.EndSample(_bounceShadeMarker);
+            }
+
+            if (reuseGroupsX > 0)
+            {
+                cmd.BeginSample(_pathReuseMarker);
+                cmd.SetComputeIntParam(_resources.FinishPathReuse.Compute, CurrentSampleIndexProperty, currentSampleIndex);
+                DXRKernelLibrary.DispatchCompute(cmd, _resources.FinishPathReuse, reuseGroupsX, reuseGroupsY);
+                DXRKernelLibrary.DispatchCompute(cmd, _resources.ResolvePathReuse, PathReuseCellGroups, 1);
+                cmd.EndSample(_pathReuseMarker);
             }
         }
 

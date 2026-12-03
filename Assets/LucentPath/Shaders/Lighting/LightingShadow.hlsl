@@ -1186,12 +1186,19 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
     if (envActive)
     {
         float envU = GetBounceRisAuxSample(pathSample, bounce);
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
+        float3 envDir;
+        float3 envRadiance;
+        float envPdf;
+        if (SamplePresampledEnvironment(pixel, bounce, envU, envDir, envRadiance, envPdf))
+#else
         uint envJitterHash = Hash(pathSample.pixelSeed ^ pathSample.sampleIndex ^ (bounce * 0xA7F1E9C3u) ^ 0x5AD9BC1Du);
         float2 envJitter = float2(UintToFloat01(envJitterHash), UintToFloat01(Hash(envJitterHash)));
         float3 envDir;
         float3 envRadiance;
         float envPdf;
         if (SampleEnvironmentImportance(envU, envJitter, envDir, envRadiance, envPdf))
+#endif
         {
             float cosTheta = abs(dot(surface.normal, envDir));
             float terminator = GetDirectLightingTerminator(surface, envDir);
@@ -1313,12 +1320,19 @@ void EstimateDirectLightingSplitWithBSDF(
     if (envActive)
     {
         float envU = GetBounceRisAuxSample(pathSample, bounce);
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
+        float3 envDir;
+        float3 envRadiance;
+        float envPdf;
+        if (SamplePresampledEnvironment(pixel, bounce, envU, envDir, envRadiance, envPdf))
+#else
         uint envJitterHash = Hash(pathSample.pixelSeed ^ pathSample.sampleIndex ^ (bounce * 0xA7F1E9C3u) ^ 0x5AD9BC1Du);
         float2 envJitter = float2(UintToFloat01(envJitterHash), UintToFloat01(Hash(envJitterHash)));
         float3 envDir;
         float3 envRadiance;
         float envPdf;
         if (SampleEnvironmentImportance(envU, envJitter, envDir, envRadiance, envPdf))
+#endif
         {
             float cosTheta = abs(dot(surface.normal, envDir));
             float terminator = GetDirectLightingTerminator(surface, envDir);

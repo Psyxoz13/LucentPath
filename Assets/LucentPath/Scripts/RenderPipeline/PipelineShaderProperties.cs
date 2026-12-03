@@ -98,6 +98,8 @@ namespace LucentPath.Rendering
         public static readonly int DirectLightingUavProperty = Shader.PropertyToID("_DirectLighting");
         public static readonly int IndirectLightingUavProperty = Shader.PropertyToID("_IndirectLighting");
         public static readonly int HitMaskUavProperty = Shader.PropertyToID("_HitMask");
+        public static readonly int RayReconstructionSpecularAlbedoProperty = Shader.PropertyToID("_RRSpecularAlbedo");
+        public static readonly int RayReconstructionNormalRoughnessProperty = Shader.PropertyToID("_RRNormalRoughness");
         public static readonly int CompositeOutputProperty = Shader.PropertyToID("_CompositeOutput");
         public static readonly int RayTracingAccelerationStructureProperty = Shader.PropertyToID("_RayTracingAccelerationStructure");
         public static readonly int MaterialCacheProperty = Shader.PropertyToID("_MaterialCache");
@@ -122,6 +124,7 @@ namespace LucentPath.Rendering
         public static readonly int DispatchArgsProperty = Shader.PropertyToID("_DispatchArgs");
         public static readonly int UseCompactPathsProperty = Shader.PropertyToID("_UseCompactPaths");
         public static readonly int WritePrimaryGuidesProperty = Shader.PropertyToID("_WritePrimaryGuides");
+        public static readonly int UseFrameCameraJitterProperty = Shader.PropertyToID("_UseFrameCameraJitter");
         public static readonly int CameraJitterUvProperty = Shader.PropertyToID("_CameraJitterUv");
         public static readonly int PrevCameraJitterUvProperty = Shader.PropertyToID("_PrevCameraJitterUv");
         public static readonly int ShadeDispatchStrideProperty = Shader.PropertyToID("_ShadeDispatchStride");
@@ -138,6 +141,9 @@ namespace LucentPath.Rendering
         public static readonly int FrameSurfaceSignalSumProperty = Shader.PropertyToID("_FrameSurfaceSignalSum");
         public static readonly int FrameReflectionSignalSumProperty = Shader.PropertyToID("_FrameReflectionSignalSum");
         public static readonly int ReflectionPrePassSignalProperty = Shader.PropertyToID("_ReflectionPrePassSignal");
+        public static readonly int ReflectionLightSupportProperty = Shader.PropertyToID("_ReflectionLightSupport");
+        public static readonly int PointLightConfigurationChangedProperty = Shader.PropertyToID("_PointLightConfigurationChanged");
+        public static readonly int PrevReflectionLightSupportProperty = Shader.PropertyToID("_PrevReflectionLightSupport");
         public static readonly int ReflectionPrePassRadiusProperty = Shader.PropertyToID("_ReflectionPrePassRadius");
         public static readonly int FrameTransmissionSignalSumProperty = Shader.PropertyToID("_FrameTransmissionSignalSum");
         public static readonly int FrameEmissionSumProperty = Shader.PropertyToID("_FrameEmissionSum");
@@ -154,9 +160,13 @@ namespace LucentPath.Rendering
         public static readonly int AntiFireflyInputProperty = Shader.PropertyToID("_AntiFireflyInput");
         public static readonly int AntiFireflyOutputProperty = Shader.PropertyToID("_AntiFireflyOutput");
         public static readonly int TaaFeedbackProperty = Shader.PropertyToID("_TaaFeedback");
+        public static readonly int PathReusePairDistanceProperty = Shader.PropertyToID("_PathReusePairDistance");
+        public static readonly int PathReuseScratchProperty = Shader.PropertyToID("_PathReuseScratch");
+        public static readonly int PathReuseCellsProperty = Shader.PropertyToID("_PathReuseCells");
+        public static readonly int PathReuseSurfaceSumProperty = Shader.PropertyToID("_PathReuseSurfaceSum");
         public static readonly int CurrentSampleIndexProperty = Shader.PropertyToID("_CurrentSampleIndex");
         public static readonly int PathPlaneProperty = Shader.PropertyToID("_PathPlane");
-        public static readonly int DeltaReflectionPathIndicesProperty = Shader.PropertyToID("_DeltaReflectionPathIndices");
+        public static readonly int DeltaReflectionPrimaryHitsProperty = Shader.PropertyToID("_DeltaReflectionPrimaryHits");
         public static readonly int DeltaReflectionArgsProperty = Shader.PropertyToID("_DeltaReflectionArgs");
         public static readonly int WritePrimaryGuidesThisDispatchProperty = Shader.PropertyToID("_WritePrimaryGuidesThisDispatch");
         public static readonly int PrevAccumProperty = Shader.PropertyToID("_PrevAccum");

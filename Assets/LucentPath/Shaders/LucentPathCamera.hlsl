@@ -10,6 +10,7 @@ float _CameraApertureRotation;
 float _CameraAnamorphism;
 #endif
 
+int _UseFrameCameraJitter;
 float2 _CameraJitterUv;
 float2 _PrevCameraJitterUv;
 
@@ -170,7 +171,8 @@ Ray GenerateGuideCameraRay(uint2 pixel)
 
 Ray GenerateCameraRay(uint2 pixel, PathSampler pathSample)
 {
-    float2 uv = (float2(pixel) + GetCameraJitterSample(pathSample)) / float2(_Width, _Height);
+    float2 pixelOffset = _UseFrameCameraJitter != 0 ? float2(0.5, 0.5) : GetCameraJitterSample(pathSample);
+    float2 uv = (float2(pixel) + pixelOffset) / float2(_Width, _Height);
     return ApplyThinLensToCameraRay(GenerateCameraRayFromUv(uv), GetLensUvSample(pathSample));
 }
 

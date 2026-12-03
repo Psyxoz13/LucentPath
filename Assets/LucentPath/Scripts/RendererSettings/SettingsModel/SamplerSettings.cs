@@ -1,24 +1,39 @@
 using System;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 
 namespace LucentPath.Rendering.Settings
 {
+    public enum SamplerMode
+    {
+        OwenSobol = 1,
+        BlueNoise = 2
+    }
+
     [Serializable]
     public class SamplerSettings
     {
-        [Header("Spatiotemporal Blue Noise (Wolfe et al. 2022)")]
-        [Tooltip("Texture2DArray of R8 STBN scalars applied as a per-pixel Cranley-Patterson rotation of a shared Owen-scrambled Sobol sequence (Georgiev & Fajardo 2016). Layer advances with the sample index; dimensions are decorrelated by R2 lookup shifts. When unset, falls back to pure Sobol with per-pixel hash scramble. 128x128 with 32-64 layers is a good default. Bake via Tools → LucentPath → Bake → Blue Noise Texture Array.")]
+        [SerializeField, HideInInspector] private SamplerMode _mode;
         public Texture2DArray BlueNoiseTexture;
+
+        public SamplerMode Mode
+        {
+            get => _mode == 0
+                ? (BlueNoiseTexture != null ? SamplerMode.BlueNoise : SamplerMode.OwenSobol)
+                : _mode;
+            set => _mode = value;
+        }
+
+        public bool IsBlueNoiseActive => Mode == SamplerMode.BlueNoise &&
+            BlueNoiseTexture != null && BlueNoiseTexture.graphicsFormat == GraphicsFormat.R8_UNorm;
 
         public int GetRuntimeConfigurationHash()
         {
             unchecked
             {
-                int h = 17;
-
-                h = h * 31 + (BlueNoiseTexture != null ? BlueNoiseTexture.GetEntityId().GetHashCode() : 0);
-
-                return h;
+                return IsBlueNoiseActive
+                    ? 17 * 31 + BlueNoiseTexture.GetEntityId().GetHashCode()
+                    : 0;
             }
         }
     }

@@ -14,7 +14,6 @@ namespace LucentPath.Rendering
         public CameraSecondaryGuideEvent ReflectionGuideEvent = new();
         public CameraSecondaryGuideEvent TransmissionGuideEvent = new();
 
-        public int ViewportId;
 
         public Vector2 LastCameraJitterUv;
 
@@ -40,6 +39,10 @@ namespace LucentPath.Rendering
         public RTHandle PrevSurfaceFastHistory;
         public RTHandle FrameReflectionSignalSum;
         public RTHandle ReflectionPrePassSignal;
+        public int PointLightConfiguration;
+        public bool PointLightConfigurationChanged;
+        public RTHandle ReflectionLightSupport;
+        public RTHandle PrevReflectionLightSupport;
         public RTHandle FrameTransmissionSignalSum;
         public RTHandle FrameEmissionSum;
         public RTHandle PrimaryDiffuseAlbedo;
@@ -64,22 +67,29 @@ namespace LucentPath.Rendering
         public ComputeBuffer PathHitBuffer;
         public ComputeBuffer PathDistanceBuffer;
         public ComputeBuffer HitGBuffer;
+        public ComputeBuffer PathReuseScratch;
+        public ComputeBuffer PathReuseCells;
+        public bool WasPathReuseActive;
+        public int RadianceCacheCapacity;
         public ComputeBuffer PathFlagsBuffer;
         public ComputeBuffer ActivePathIndicesBuffer;
         public ComputeBuffer SimplePathIndicesBuffer;
         public ComputeBuffer ComplexPathIndicesBuffer;
         public ComputeBuffer BootstrapActiveIndicesBuffer;
         public ComputeBuffer RadianceCacheBuffer;
-        public ComputeBuffer DeltaReflectionPathIndicesBuffer;
+        public ComputeBuffer DeltaReflectionPrimaryHitsBuffer;
         public GraphicsBuffer DispatchArgsBuffer;
         public GraphicsBuffer DeltaReflectionArgsBuffer;
         public readonly DlssUpscaler DlssUpscaler = new();
         public int SampleCount;
+        public int NextPathSampleIndex;
+        public LucentCameraRenderSettings FrameSettings;
         public int Width;
         public int Height;
         public int OutputWidth;
         public int OutputHeight;
         public bool IsLastDlssActive;
+        public bool IsLastRayReconstructionActive;
         public int LastDlssQuality;
         public int LastDlssSettingsHash;
         public bool IsLastPresentationUsedDlss;

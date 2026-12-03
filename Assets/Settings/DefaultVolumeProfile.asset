@@ -146,6 +146,22 @@ MonoBehaviour:
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
+--- !u!114 &-6570032140786752758
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 734e3ac598389714aa7b0f3bd61e3a8f, type: 3}
+  m_Name: LucentSamplingVolume
+  m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentSamplingVolume
+  active: 1
+  SamplesPerPixel:
+    m_OverrideState: 1
+    m_Value: 1
 --- !u!114 &-6335409530604852063
 MonoBehaviour:
   m_ObjectHideFlags: 3
@@ -252,6 +268,31 @@ MonoBehaviour:
   m_Name: VolumeComponentSupportedEverywhere
   m_EditorClassIdentifier: Unity.RenderPipelines.Core.Editor.Tests:UnityEngine.Rendering.Tests:VolumeComponentEditorSupportedOnTests/VolumeComponentSupportedEverywhere
   active: 1
+--- !u!114 &-5155077652048701186
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5e61157dce0e886488bfafe66b51fa23, type: 3}
+  m_Name: LucentTonemapVolume
+  m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentTonemapVolume
+  active: 1
+  Mode:
+    m_OverrideState: 1
+    m_Value: 4
+  Look:
+    m_OverrideState: 1
+    m_Value: 2
+  DefaultContrastLut:
+    m_OverrideState: 1
+    m_Value: {fileID: 0}
+  ApplyInSceneView:
+    m_OverrideState: 1
+    m_Value: 1
 --- !u!114 &-5139089513906902183
 MonoBehaviour:
   m_ObjectHideFlags: 3
@@ -299,6 +340,28 @@ MonoBehaviour:
   cropToFit:
     m_OverrideState: 1
     m_Value: 1
+--- !u!114 &-1679512554746993186
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b28d02e1cd338d441bccbd2ea4018b28, type: 3}
+  m_Name: LucentNativeDenoiserVolume
+  m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentNativeDenoiserVolume
+  active: 1
+  SurfaceLatePasses:
+    m_OverrideState: 1
+    m_Value: 4
+  ReflectionLatePasses:
+    m_OverrideState: 1
+    m_Value: 4
+  TransmissionLatePasses:
+    m_OverrideState: 1
+    m_Value: 4
 --- !u!114 &-1410297666881709256
 MonoBehaviour:
   m_ObjectHideFlags: 3
@@ -377,6 +440,9 @@ MonoBehaviour:
     m_OverrideState: 1
     m_Value: {r: 1, g: 1, b: 1, a: 1}
   highQualityFiltering:
+    m_OverrideState: 1
+    m_Value: 0
+  filter:
     m_OverrideState: 1
     m_Value: 0
   downscale:
@@ -465,6 +531,11 @@ MonoBehaviour:
   - {fileID: -6288072647309666549}
   - {fileID: 7518938298396184218}
   - {fileID: -1410297666881709256}
+  - {fileID: 6765306863322176694}
+  - {fileID: -6570032140786752758}
+  - {fileID: -5155077652048701186}
+  - {fileID: 4877067971845337807}
+  - {fileID: -1679512554746993186}
 --- !u!114 &853819529557874667
 MonoBehaviour:
   m_ObjectHideFlags: 3
@@ -853,6 +924,54 @@ MonoBehaviour:
   intensity:
     m_OverrideState: 1
     m_Value: 0
+--- !u!114 &4877067971845337807
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2ef483317934e0e48968e0c87ac28d02, type: 3}
+  m_Name: LucentBloomVolume
+  m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentBloomVolume
+  active: 1
+  Intensity:
+    m_OverrideState: 1
+    m_Value: 0.1
+  RadiusScale:
+    m_OverrideState: 1
+    m_Value: 4
+  ChromaticSpreadScale:
+    m_OverrideState: 1
+    m_Value: 0.25
+  RgbPsfProfile:
+    m_OverrideState: 1
+    m_Value: {fileID: 2800000, guid: 146558528a7641ff8a305a4cbd1ab5ce, type: 3}
+    dimension: 1
+--- !u!114 &6765306863322176694
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bef699dd61c0154ea86a2e3604212ff, type: 3}
+  m_Name: LucentLightPathsVolume
+  m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentLightPathsVolume
+  active: 1
+  SurfaceBounces:
+    m_OverrideState: 1
+    m_Value: 3
+  ReflectionBounces:
+    m_OverrideState: 1
+    m_Value: 4
+  TransmissionBounces:
+    m_OverrideState: 1
+    m_Value: 5
 --- !u!114 &6940869943325143175
 MonoBehaviour:
   m_ObjectHideFlags: 3

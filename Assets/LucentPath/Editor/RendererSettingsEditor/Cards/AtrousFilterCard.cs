@@ -17,33 +17,6 @@ namespace LucentPath.EditorUi.RendererSettings
                 return;
             }
 
-            AddIntSliderField(
-                parent,
-                "Surface Iterations",
-                () => aTrousSettings.SurfaceAtrousIterations,
-                value => aTrousSettings.SurfaceAtrousIterations = value,
-                1,
-                5,
-                "Number of A-Trous denoiser passes for the surface (diffuse) signal.");
-
-            AddIntSliderField(
-                parent,
-                "Reflection Iterations",
-                () => aTrousSettings.ReflectionAtrousIterations,
-                value => aTrousSettings.ReflectionAtrousIterations = value,
-                1,
-                5,
-                "Number of A-Trous denoiser passes for the reflection signal. Glossy reflections often need fewer.");
-
-            AddIntSliderField(
-                parent,
-                "Transmission Iterations",
-                () => aTrousSettings.TransmissionAtrousIterations,
-                value => aTrousSettings.TransmissionAtrousIterations = value,
-                1,
-                5,
-                "Number of A-Trous denoiser passes for the transmission (glass) signal.");
-
             AddFloatSliderField(
                 parent,
                 "Reflection Pre-Pass Radius",
@@ -57,12 +30,7 @@ namespace LucentPath.EditorUi.RendererSettings
                 parent,
                 "A-Trous Depth Phi",
                 () => aTrousSettings.AtrousDepthPhi,
-                value =>
-            {
-                aTrousSettings.AtrousDepthPhi = value;
-
-                RepaintAtrousVisualization();
-            },
+                value => aTrousSettings.AtrousDepthPhi = value,
                 .1f,
                 "Depth sensitivity for the A-Trous filter.");
 
@@ -70,16 +38,10 @@ namespace LucentPath.EditorUi.RendererSettings
                 parent,
                 "A-Trous Normal Phi",
                 () => aTrousSettings.AtrousNormalPhi,
-                value =>
-            {
-                aTrousSettings.AtrousNormalPhi = value;
-
-                RepaintAtrousVisualization();
-            },
+                value => aTrousSettings.AtrousNormalPhi = value,
                 1f,
                 "Normal sensitivity for the A-Trous filter.");
 
-            AddAtrousVisualizationElement(parent);
         }
     }
 }

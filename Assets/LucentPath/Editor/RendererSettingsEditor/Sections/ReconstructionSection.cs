@@ -1,23 +1,7 @@
-using LucentPath.EditorUi.Core;
 using UnityEngine.UIElements;
 
 namespace LucentPath.EditorUi.RendererSettings
 {
-    internal class ReconstructionSection : EditorSectionBase<RendererSettingsEditorContext>
-    {
-        public ReconstructionSection(LucentPathRendererSettingsEditor editor)
-            : base(
-                "Reconstruction",
-                "Reduces shading cost by shading a fraction of pixels each frame and reconstructing the rest before denoising.",
-                () => editor.IsReconstructionSectionExpanded,
-                editor.SetReconstructionSectionVisibility,
-                new EditorCardBase<RendererSettingsEditorContext>[]
-                {
-                    new CheckerboardCard(editor)
-                })
-        { }
-    }
-
     internal class CheckerboardCard : RendererSettingsEditorCardBase
     {
         public CheckerboardCard(LucentPathRendererSettingsEditor editor)

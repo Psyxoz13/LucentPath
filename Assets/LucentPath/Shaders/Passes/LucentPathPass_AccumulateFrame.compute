@@ -16,9 +16,16 @@
 
 #include "../LucentPathWaveAppend.hlsl"
 
+static const float CHECKERBOARD_REFLECTION_ID_ROUGHNESS = 0.1;
+
 #if defined(LUCENT_PATH_KERNEL_ACCUMULATE_FRAME)
 #include "../LucentPathPassShared.hlsl"
 #include "../LucentPathCheckerboard.hlsl"
+Texture2D<uint2> _ReflectionLightSupport;
+Texture2D<uint2> _PrevReflectionLightSupport;
+int _PointLightConfigurationChanged;
+static const float REFLECTION_HISTORY_LIMIT_MOTION_PIXELS = 0.5;
+static const float REFLECTION_HISTORY_MAX_SPECULAR_ALPHA = 1e-3;
 #include "../LucentPathPass_AccumulateFrame.hlsl"
 #endif
 
@@ -362,6 +369,8 @@ Texture2D<float4> _Guide0;
 Texture2D<float4> _Guide1;
 Texture2D<float4> _Guide2;
 Texture2D<float4> _ReflectionGuide0;
+Texture2D<float4> _ReflectionGuide1;
+Texture2D<float4> _ReflectionGuide2;
 
 int _Width;
 int _Height;
@@ -403,7 +412,10 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
 
     float4 centerGuide0 = _Guide0.Load(int3(pixel, 0));
     float4 centerGuide1 = _Guide1.Load(int3(pixel, 0));
-    bool centerReflectionSky = IsSkyGuide(_ReflectionGuide0.Load(int3(pixel, 0)));
+    int3 centerAddress = int3(pixel, 0);
+    bool centerReflectionSky = IsSkyGuide(_ReflectionGuide0.Load(centerAddress));
+    bool matchReflectedIdentity = _ReflectionGuide2.Load(centerAddress).y <= CHECKERBOARD_REFLECTION_ID_ROUGHNESS;
+    float2 reflectedIdentity = matchReflectedIdentity ? _ReflectionGuide1.Load(centerAddress).zw : 0.0;
 
     float4 surfaceSum = 0.0;
     float4 sameSurfaceSum = 0.0;
@@ -444,7 +456,9 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
                 sameSurfaceSum += surfaceSample;
                 sameSurfaceWeight += 1.0;
             }
-            if (IsSkyGuide(_ReflectionGuide0.Load(int3(samplePixel, 0))) == centerReflectionSky)
+            int3 sampleAddress = int3(samplePixel, 0);
+            if (IsSkyGuide(_ReflectionGuide0.Load(sampleAddress)) == centerReflectionSky &&
+                (!matchReflectedIdentity || all(_ReflectionGuide1.Load(sampleAddress).zw == reflectedIdentity)))
             {
                 reflectionSum += _FrameReflectionSignalSum[samplePixel];
                 reflectionWeight += 1.0;

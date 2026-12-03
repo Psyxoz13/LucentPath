@@ -28,7 +28,6 @@ namespace LucentPath.EditorUi.RendererSettings
                 .001f,
                 "Offset applied to new rays to avoid self-intersections.");
 
-            AddVisualizationElement(parent, () => DrawBiasVisualization(pathTracingSettings.SurfaceBias));
         }
     }
 }

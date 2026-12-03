@@ -9,60 +9,188 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: de640fe3d0db1804a85f9fc8f5cadab6, type: 3}
+  m_Script: {fileID: 11500000, guid: 36c44a7c16feadb42820a48e30f66420, type: 3}
   m_Name: LucentPath_Renderer
-  m_EditorClassIdentifier: 
+  m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentPathRendererData
   debugShaders:
-    debugReplacementPS: {fileID: 4800000, guid: cf852408f2e174538bcd9b7fda1c5ae7, type: 3}
-    hdrDebugViewPS: {fileID: 4800000, guid: 573620ae32aec764abd4d728906d2587, type: 3}
-    probeVolumeSamplingDebugComputeShader: {fileID: 7200000, guid: 53626a513ea68ce47b59dc1299fe3959, type: 3}
+    debugReplacementPS: {fileID: 0}
+    hdrDebugViewPS: {fileID: 0}
+    probeVolumeSamplingDebugComputeShader: {fileID: 0}
   probeVolumeResources:
-    probeVolumeDebugShader: {fileID: 4800000, guid: e5c6678ed2aaa91408dd3df699057aae, type: 3}
-    probeVolumeFragmentationDebugShader: {fileID: 4800000, guid: 03cfc4915c15d504a9ed85ecc404e607, type: 3}
-    probeVolumeOffsetDebugShader: {fileID: 4800000, guid: 53a11f4ebaebf4049b3638ef78dc9664, type: 3}
-    probeVolumeSamplingDebugShader: {fileID: 4800000, guid: 8f96cd657dc40064aa21efcc7e50a2e7, type: 3}
-    probeSamplingDebugMesh: {fileID: -3555484719484374845, guid: 57d7c4c16e2765b47a4d2069b311bffe, type: 3}
-    probeSamplingDebugTexture: {fileID: 2800000, guid: 24ec0e140fb444a44ab96ee80844e18e, type: 3}
-    probeVolumeBlendStatesCS: {fileID: 7200000, guid: b9a23f869c4fd45f19c5ada54dd82176, type: 3}
-  m_RendererFeatures:
-  - {fileID: 6845512870237561927}
-  m_RendererFeatureMap: 47e4dfb7af25005f
-  m_UseNativeRenderPass: 1
-  xrSystemData: {fileID: 0}
-  postProcessData: {fileID: 0}
-  m_AssetVersion: 2
-  m_OpaqueLayerMask:
-    serializedVersion: 2
-    m_Bits: 0
-  m_TransparentLayerMask:
-    serializedVersion: 2
-    m_Bits: 0
-  m_DefaultStencilState:
-    overrideStencilState: 0
-    stencilReference: 1
-    stencilCompareFunction: 3
-    passOperation: 2
-    failOperation: 0
-    zFailOperation: 0
-  m_ShadowTransparentReceive: 1
-  m_RenderingMode: 2
-  m_DepthPrimingMode: 0
-  m_CopyDepthMode: 0
-  m_DepthAttachmentFormat: 0
-  m_DepthTextureFormat: 0
-  m_AccurateGbufferNormals: 0
-  m_IntermediateTextureMode: 0
---- !u!114 &6845512870237561927
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1c38f31f9a8120e49b0432d4bdf6635a, type: 3}
-  m_Name: LucentPathRendererFeature
-  m_EditorClassIdentifier: 
-  m_Active: 1
-  Settings: {fileID: 11400000, guid: c52ee0fcdfcdbc74dbd59e8506dd6412, type: 2}
+    probeVolumeDebugShader: {fileID: 0}
+    probeVolumeFragmentationDebugShader: {fileID: 0}
+    probeVolumeOffsetDebugShader: {fileID: 0}
+    probeVolumeSamplingDebugShader: {fileID: 0}
+    probeSamplingDebugMesh: {fileID: 0}
+    probeSamplingDebugTexture: {fileID: 0}
+    probeVolumeBlendStatesCS: {fileID: 0}
+  m_RendererFeatures: []
+  m_RendererFeatureMap:
+  PathTracingRayGenShader: {fileID: 4807578003741378534, guid: 8dccd0c88d170b94db4d57f8e3648cd6, type: 3}
+  ResolveSecondaryGuidesCompute: {fileID: 7200000, guid: 62adbae66bbb4a69840e0672ecf64fcf, type: 3}
+  AccumulateFrameCompute: {fileID: 7200000, guid: a5c0ce11604e4c81879c0036f91633c5, type: 3}
+  PrepareBuffersCompute: {fileID: 7200000, guid: 97246099d13f4884f9c9aec29a08b561, type: 3}
+  AtrousFilterCompute: {fileID: 7200000, guid: 47279e8ebe81f204eb350dc271ef7954, type: 3}
+  ShadeCompute: {fileID: 7200000, guid: 51d672eab24046adbff7d03aa27c95e6, type: 3}
+  CompactPathsCompute: {fileID: 7200000, guid: 4c52501d3f1c424a9a6175e3a1774edc, type: 3}
+  TaaCompute: {fileID: 7200000, guid: aedb3c6bac68f10d40632bf529ebf5a8, type: 3}
+  EnvBuildCdfCompute: {fileID: 7200000, guid: 893d9843ff28d9a41a4b95cb9e8f1d1b, type: 3}
+  BsdfMultiScatterBakeCompute: {fileID: 7200000, guid: 270118bf44a90af4baadd8d212cbb5d6, type: 3}
+  CompositeShader: {fileID: 4800000, guid: d7fa379bcc777e5459726595420f6189, type: 3}
+  BloomShader: {fileID: 4800000, guid: 7d017dfa7245498cadf919d37062e3d6, type: 3}
+  PostSharpenShader: {fileID: 0}
+  DlssSettings:
+    Quality: 0
+    IsSceneViewAllowed: 1
+    IsDisableWhenDebugViewIsEnabled: 1
+    IsFallbackToNativeWhenUnavailable: 0
+    IsNvidiaOptimalSettingsPreferred: 1
+    FallbackRenderScale: 0.6666667
+    MinimumOutputWidth: 640
+    MinimumOutputHeight: 380
+    IsDlssJitterEnabled: 0
+    JitterScaleX: 1
+    JitterScaleY: 1
+    PresetMode: 0
+    ModelPreset: 3
+    QualityPreset: 3
+    BalancedPreset: 3
+    PerformancePreset: 5
+    UltraPerformancePreset: 4
+    DlaaPreset: 3
+    IsWarnWhenPresetIsUnsupported: 1
+    IsHdrInput: 1
+    IsSystemReversedZUsed: 1
+    IsDepthInverted: 1
+    MotionVectorResolution: 1
+    MotionVectorSpace: 1
+    IsMotionVectorsJittered: 0
+    IsAutoMotionVectorApiScale: 1
+    InvertMotionVectorX: 0
+    InvertMotionVectorY: 0
+    MotionVectorScaleX: 1
+    MotionVectorScaleY: 1
+    IsSharpeningEnabled: 1
+    IsNvidiaOptimalSharpnessPreferred: 1
+    SharpnessOverride: 0.01
+    ProjectId: 123
+  StreamlineSettings:
+    IsStreamlineEnabled: 0
+    IsDlssRayReconstructionEnabled: 0
+    IsSceneViewAllowed: 1
+    IsFallbackToUnityDlssOrNative: 0
+    IsWarnWhenUnavailable: 1
+    RuntimeDirectory: Assets/LucentPath/Plugins/x86_64
+    LogDirectory: Logs/Streamline
+    ApplicationId: 0
+    ProjectId: aca5a509-9454-fa24-8809-3ce9c54a853b
+    _unityProjectId: 905a5aca-4549-42af-8890-c39e5ca458b3
+    IsManualHookingUsed: 1
+    IsFrameBasedResourceTaggingUsed: 1
+    IsLoadDownloadedPlugins: 1
+    IsOverTheAirUpdatesAllowed: 1
+    IsColorBuffersHDR: 1
+    IsPackedNormalRoughness: 1
+    IsAlphaUpscalingEnabled: 0
+    PreExposure: 1
+    ExposureScale: 1
+    DlaaPreset: 0
+    QualityPreset: 0
+    BalancedPreset: 0
+    PerformancePreset: 0
+    UltraPerformancePreset: 0
+  PathTracingSettings:
+    SamplesPerPixel: 1
+    SurfaceBounces: 3
+    ReflectionBounces: 4
+    TransmissionBounces: 5
+    RussianRouletteStart: 2
+    IsEnvironmentNee: 1
+    LightNeeRisCandidates: 1
+    IsEmissiveSurfelNee: 1
+    EmissiveSurfelNeeMaxCandidates: 32
+    IsSkyObjectLighting: 1
+    MaxLights: 32
+    MaxInstanceCount: 65536
+    MaxBounceDistance: 100
+    SurfaceBias: 0.001
+    DirectIntensity: 1
+    DebugVisualizationMode: 0
+  PathReuseSettings:
+    IsEnabled: 0
+  TemporalHistorySettings:
+    MaxHistoryLength: 42
+    LowConfidenceSpatialBlend: 0.35
+    GuideMinSignalWeight: 0.001
+    GuidePlanarNormalThreshold: 0.999
+    GuideMaxVirtualProjectionErrorPixels: 1
+    GuideMaxPlaneMotionMeters: 0.001
+    ShadowAntiLagSensitivity: 2
+    ShadowAntiLagWarmup: 0.125
+    ShadowAntiLagRadius: 1
+  TemporalHistoryRejectionSettings:
+    DepthRejectThreshold: 0.35
+    NormalRejectThreshold: 0.85
+    MotionRejectionStrength: 0.3
+    HistoryColorClipSigma: 1
+  TemporalHistoryConfidenceSettings:
+    DepthConfidenceScale: 1
+    NormalConfidencePower: 1
+    ConfidencePower: 1
+    ConfidenceDitherStrength: 1
+  DisocclusionRecoverySettings:
+    SpatialBootstrapRadius: 2
+    SpatialBootstrapDepthRejectThreshold: 0.06
+    SpatialBootstrapNormalThreshold: 0.88
+    SpatialBootstrapDepthPhi: 8
+    SpatialBootstrapNormalPhi: 16
+    HistoryMissSpatialBlend: 0.45
+    BootstrapCompactionThreshold: 0.1
+    SpatialBootstrapLuminancePhi: 10
+    SpatialBootstrapLuminanceFloor: 0.05
+    SpatialBootstrapVarianceCutoff: 0.3
+    SpatialBootstrapVarianceMinBlend: 0.05
+    YoungHistoryFrames: 16
+    YoungHistoryRadius: 4
+    YoungHistoryBlend: 0.6
+    YoungHistoryVarianceBoost: 3
+  ATrousSettings:
+    AtrousIterations: 5
+    SurfaceAtrousIterations: 3
+    ReflectionAtrousIterations: 3
+    TransmissionAtrousIterations: 3
+    AtrousDepthPhi: 10
+    AtrousNormalPhi: 32
+    ReflectionPrePassRadius: 50
+  FireflySuppressionSettings:
+    IndirectClampMultiplierSurface: 3
+    IndirectClampMultiplierReflection: 4
+    IndirectClampMultiplierTransmission: 6
+    IndirectClampHistoryLutSurface: {fileID: 2800000, guid: c4a2ed8cb800ab642affa58d232e1c63, type: 2}
+    IndirectClampHistoryLutReflection: {fileID: 2800000, guid: 3d85753bfa41eee42bfe650fd24d8bc3, type: 2}
+    IndirectClampHistoryLutTransmission: {fileID: 2800000, guid: ab77441de95b52a47b7b07b408a7d2fe, type: 2}
+  RadianceCacheSettings:
+    IsEnabled: 0
+    SlotCountExponent: 16
+    BaseCellSize: 0.05
+    LodScale: 1
+    MinSamples: 16
+    MinDepth: 1
+    CorrectionProbability: 0.05
+    TemporalDecay: 0.95
+    IsDebugView: 0
+  CheckerboardSettings:
+    IsEnabled: 1
+    ReconstructionRadius: 2
+    NeighborNormalThreshold: 0.9
+    NeighborDepthThreshold: 0.1
+    FullRateHistoryFrames: 16
+  TaaSettings:
+    IsEnabled: 1
+    Feedback: 0.95
+  SamplerSettings:
+    _mode: 2
+    BlueNoiseTexture: {fileID: 18700000, guid: 0e9a5c7b5cb7fd84399bb4fbb49480ee, type: 2}
+  SubsurfaceSettings:
+    IsEnabled: 1
+    IndirectIntensity: 1

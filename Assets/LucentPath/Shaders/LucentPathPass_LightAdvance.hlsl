@@ -129,6 +129,8 @@ bool SampleGuidedSurfaceInteraction(
 }
 #endif
 
+#include "Lighting/PathReuseSpatial.hlsl"
+
 void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit surfaceHit)
 {
     if (!IsPathActive(state) || state.depth >= state.maxBouncesForPath)
@@ -371,6 +373,14 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 
     uint resolvedSignalKind = ResolveScatteringSignalKind(GetPathSignalKind(state), sampleFlags, state.depth);
     SetPathSignalKind(state, allowedLobeFlags == BXDF_FLAG_REFLECTION ? PATH_SIGNAL_REFLECTION : resolvedSignalKind);
+    if (_PathReusePairDistance > 0 && _PathPlane == PATH_PLANE_MAIN && state.depth == 0u &&
+        state.maxBouncesForPath >= 2u && allowedLobeFlags == BXDF_FLAG_ALL &&
+        GetPathSignalKind(state) == PATH_SIGNAL_SURFACE &&
+        (sampleFlags & (BXDF_FLAG_DIFFUSE | BXDF_FLAG_REFLECTION)) == (BXDF_FLAG_DIFFUSE | BXDF_FLAG_REFLECTION) &&
+        (GetSurfaceHitFlags(surfaceHit) & SURFACE_HIT_FLAG_ALPHA_CLIP) == 0u &&
+        IsPathReuseReceiver(surface))
+        state.flags |= PATH_FLAG_REUSE_DIFFUSE;
+
     SetDeltaTransmissionChain(state, state.depth == 0u && allowedLobeFlags == BXDF_FLAG_TRANSMISSION);
     SetPathRay(state, nextRay);
     state.depth += 1u;

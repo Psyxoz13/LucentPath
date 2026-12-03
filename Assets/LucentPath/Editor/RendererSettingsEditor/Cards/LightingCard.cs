@@ -5,7 +5,7 @@ namespace LucentPath.EditorUi.RendererSettings
     internal class LightingCard : RendererSettingsEditorCardBase
     {
         public LightingCard(LucentPathRendererSettingsEditor editor)
-            : base(editor, "Lighting", "Sets the direct-light budget the tracer considers and scales its direct-light contribution.")
+            : base(editor, "Lighting", "Direct illumination and light sampling.")
         { }
 
         public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
@@ -17,26 +17,8 @@ namespace LucentPath.EditorUi.RendererSettings
                 return;
             }
 
-            AddIntSliderField(
-                parent,
-                "Max Lights",
-                () => pathTracingSettings.MaxLights,
-                value =>
-            {
-                pathTracingSettings.MaxLights = value;
-
-                InvalidateLightingPreviewLights();
-            },
-                1,
-                128,
-                "Upper limit for lights uploaded to the GPU path tracing pass.");
-
             AddFloatField(parent, "Direct Intensity", () => pathTracingSettings.DirectIntensity, value => pathTracingSettings.DirectIntensity = value,
                 "Multiplier applied to direct lighting contribution.");
-
-            AddMinIntField(parent, "Max Instance Count", () => pathTracingSettings.MaxInstanceCount,
-                value => pathTracingSettings.MaxInstanceCount = value, 1,
-                "Capacity of the per-instance GPU material cache (used by ray tracing). Default 65536. Increase only if your scene has more ray tracing instances than this.");
 
             AddIntSliderField(parent, "Light NEE RIS Candidates",
                 () => pathTracingSettings.LightNeeRisCandidates, value => pathTracingSettings.LightNeeRisCandidates = value, 1, 32,
@@ -76,7 +58,6 @@ namespace LucentPath.EditorUi.RendererSettings
             },
                 "When off, the sky/environment no longer adds diffuse ambient light to objects (env-NEE and indirect sky on diffuse bounces are skipped). The sky stays visible as background and in specular reflections; analytic lights and their shadows are unaffected. On = default.");
 
-            AddLightingVisualizationElement(parent);
         }
     }
 }

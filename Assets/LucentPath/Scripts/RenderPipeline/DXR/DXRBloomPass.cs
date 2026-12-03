@@ -28,7 +28,7 @@ namespace LucentPath.Rendering
 
         public bool TryExecute(
             CommandBuffer cmd,
-            Camera camera,
+            LucentBloomSettings bloom,
             RenderTargetIdentifier source,
             int width,
             int height,
@@ -36,21 +36,21 @@ namespace LucentPath.Rendering
         {
             bloomedSource = source;
 
-            if (TryGetBloomPresentation(out LucentBloomVolume bloom) == false)
+            if (bloom.Intensity <= 0f)
             {
                 return false;
             }
 
             if (_context.BloomMaterial == null)
             {
-                LogMissingMaterialOnce(bloom);
+                LogMissingMaterialOnce();
 
                 return false;
             }
 
             if (TryBuildBandWeights(bloom, width, height, out int mipCount, out string validationMessage) == false)
             {
-                LogInvalidProfileOnce(validationMessage, bloom);
+                LogInvalidProfileOnce(validationMessage, bloom.Profile);
 
                 return false;
             }
@@ -122,19 +122,13 @@ namespace LucentPath.Rendering
             return true;
         }
 
-        private bool TryGetBloomPresentation(out LucentBloomVolume bloom)
-        {
-            bloom = VolumeManager.instance.stack?.GetComponent<LucentBloomVolume>();
-
-            return bloom != null && bloom.IsActive();
-        }
-
-        private bool TryBuildBandWeights(LucentBloomVolume bloom, int outputWidth, int outputHeight, out int mipCount, out string validationMessage)
+        private bool TryBuildBandWeights(LucentBloomSettings bloom, int outputWidth, int outputHeight, out int mipCount, out string validationMessage)
         {
             mipCount = ComputeMipCount(outputWidth, outputHeight);
             validationMessage = null;
 
-            if (bloom.RgbPsfProfile.value is not Texture2D profileTexture)
+            var profileTexture = bloom.Profile;
+            if (profileTexture == null)
             {
                 validationMessage = "the RGB PSF profile must be assigned as a Texture2D.";
                 mipCount = 0;
@@ -155,9 +149,9 @@ namespace LucentPath.Rendering
                 _profileCache[profileTexture.GetEntityId()] = texels;
             }
 
-            var radiusScale = Mathf.Max(1e-4f, bloom.RadiusScale.value);
-            var chromaticSpreadScale = Mathf.Clamp01(bloom.ChromaticSpreadScale.value);
-            var energyScale = Mathf.Max(0f, bloom.Intensity.value);
+            var radiusScale = Mathf.Max(1e-4f, bloom.RadiusScale);
+            var chromaticSpreadScale = Mathf.Clamp01(bloom.ChromaticSpreadScale);
+            var energyScale = Mathf.Max(0f, bloom.Intensity);
 
             mipCount = Mathf.Max(1, Mathf.Min(LucentBloomValidation.PsfBandCount, mipCount));
 
@@ -254,7 +248,7 @@ namespace LucentPath.Rendering
                 height));
         }
 
-        private void LogInvalidProfileOnce(string validationMessage, LucentBloomVolume bloom)
+        private void LogInvalidProfileOnce(string validationMessage, Texture2D profile)
         {
             if (_context.IsBloomProfileWarningLogged)
             {
@@ -263,12 +257,12 @@ namespace LucentPath.Rendering
 
             Debug.LogError(
                 $"LucentPath bloom is active, but the RGB PSF profile is invalid because {validationMessage} Assign a linear {LucentBloomValidation.ProfileWidth}x{LucentBloomValidation.ProfileHeight} readable Texture2D with Clamp wrap mode and no mipmaps.",
-                bloom != null ? (Object)bloom : _context.Asset);
+                profile != null ? (Object)profile : _context.Asset);
 
             _context.IsBloomProfileWarningLogged = true;
         }
 
-        private void LogMissingMaterialOnce(LucentBloomVolume bloom)
+        private void LogMissingMaterialOnce()
         {
             if (_context.IsBloomMaterialWarningLogged)
             {
@@ -277,7 +271,7 @@ namespace LucentPath.Rendering
 
             Debug.LogError(
                 "LucentPath bloom is active, but no bloom presentation shader is available. Assign Bloom Shader on the LucentPath renderer settings or ensure Hidden/LucentPath/Bloom is present.",
-                bloom != null ? (Object)bloom : _context.Asset);
+                _context.Asset);
 
             _context.IsBloomMaterialWarningLogged = true;
         }

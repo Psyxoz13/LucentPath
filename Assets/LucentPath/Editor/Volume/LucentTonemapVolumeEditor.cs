@@ -28,45 +28,17 @@ namespace LucentPath.Editor.Volume
 
             var mode = (LucentTonemapMode)_mode.value.intValue;
 
-            if (mode == LucentTonemapMode.None)
-            {
+            bool overrideMode = _mode.overrideState.boolValue;
+            if (overrideMode && mode == LucentTonemapMode.None)
                 return;
-            }
 
             PropertyField(_applyInSceneView);
-
-            switch (mode)
+            if (!overrideMode || mode == LucentTonemapMode.AgX)
             {
-                case LucentTonemapMode.AgX:
-                    EditorGUILayout.HelpBox(
-                        "AgX uses the official AgX Default Contrast .spi1d LUT and documented Base/Golden/Punchy looks.",
-                        MessageType.Info);
-
-                    PropertyField(_look);
-                    PropertyField(_defaultContrastLut);
-                    break;
-
-                case LucentTonemapMode.Aces:
-                    EditorGUILayout.HelpBox(
-                        "ACES uses Unity Core RP's ACES tonemapper path for a filmic game-ready display transform.",
-                        MessageType.Info);
-
-                    break;
-
-                case LucentTonemapMode.Neutral:
-                    EditorGUILayout.HelpBox(
-                        "Neutral uses Unity Core RP's neutral range remap with minimal hue and saturation impact.",
-                        MessageType.Info);
-
-                    break;
-
-                case LucentTonemapMode.KhronosPbrNeutral:
-                    EditorGUILayout.HelpBox(
-                        "Khronos PBR Neutral uses the official Khronos reference operator for faithful PBR base-color reproduction.",
-                        MessageType.Info);
-
-                    break;
+                PropertyField(_look);
+                PropertyField(_defaultContrastLut);
             }
+            EditorGUILayout.HelpBox("Tonemapping settings switch at 50% effective Volume weight.", MessageType.Info);
         }
     }
 }

@@ -1,8 +1,15 @@
 #pragma kernel CSClearPathArgs LUCENT_PATH_KERNEL_INIT_PATH LUCENT_PATH_DXR_MERGED
 #pragma kernel CSCompactPaths LUCENT_PATH_KERNEL_INIT_PATH LUCENT_PATH_DXR_MERGED
 #pragma kernel CSBuildShadeArgs LUCENT_PATH_KERNEL_INIT_PATH LUCENT_PATH_DXR_MERGED
+#pragma kernel CSCompactPathReuseContinuations LUCENT_PATH_REUSE_COMPACT
 #pragma only_renderers d3d11 metal vulkan
 #pragma require wavebasic wavevote waveballot wavemath
+
+#if defined(LUCENT_PATH_REUSE_COMPACT)
+int _Width;
+int _Height;
+#include "../Lighting/PathReuseContinuation.hlsl"
+#else
 
 #include "../LucentPathPassShared.hlsl"
 #include "../LucentPathMaterialTable.hlsl"
@@ -79,3 +86,5 @@ void CSCompactPaths(uint3 id : SV_DispatchThreadID)
         _ComplexPathIndices[complexSlot] = pathIndex;
     }
 }
+
+#endif

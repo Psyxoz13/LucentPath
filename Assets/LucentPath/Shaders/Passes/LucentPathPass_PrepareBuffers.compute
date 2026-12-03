@@ -1,11 +1,15 @@
 #pragma kernel CSPrepareBuffers
+#pragma kernel CSPrepareRayReconstruction
 #pragma kernel CSDecayGuidingField
+#pragma kernel CSClearPathReuse
+#pragma kernel CSFinishPathReuseContinuations
+#pragma kernel CSResolvePathReuse
 #pragma only_renderers d3d11 metal vulkan
 
+RWStructuredBuffer<uint> _RadianceCache;
 static const uint GuideDecayStride = 66u;
 static const uint GuideDecayBinCount = 64u;
 
-RWStructuredBuffer<uint> _RadianceCache;
 int _RadianceCacheCapacity;
 float _RadianceCacheDecay;
 
@@ -39,13 +43,12 @@ void CSDecayGuidingField(uint3 id : SV_DispatchThreadID)
 
 Texture2D<float4> _Guide0;
 Texture2D<float4> _Guide1;
-Texture2D<float4> _ReflectionGuide0;
-Texture2D<float4> _ReflectionGuide1;
-Texture2D<float4> _TransmissionGuide0;
-Texture2D<float4> _TransmissionGuide1;
 Texture2D<float4> _MCDlssSurfaceSignal;
 Texture2D<float4> _MCDlssReflectionSignal;
 Texture2D<float4> _FrameEmissionSum;
+Texture2D<float4> _PrimaryDiffuseAlbedo;
+Texture2D<float4> _PrimarySpecularF0;
+Texture2D<float4> _PrimaryTransmissionTint;
 Texture2D<float4> _MCDlssTransmissionSignal;
 RWTexture2D<float> _MCDlssTransparencyMask;
 RWTexture2D<float> _MCDlssBiasColorMask;
@@ -54,6 +57,8 @@ RWTexture2D<float2> _MCPreparedMotionVectors;
 
 int _Width;
 int _Height;
+
+#include "Assets/LucentPath/Shaders/Lighting/PathReuseContinuation.hlsl"
 int _SamplesPerPixel;
 float4 _MCPreparedViewToClipZ;
 float4 _MCPreparedMotionVectorScale;
@@ -87,41 +92,17 @@ float ComputeDlssLuminance(float3 color)
     return dot(max(color, 0.0), float3(0.2126, 0.7152, 0.0722));
 }
 
-void SelectDlssGuides(
-    int2 pixel,
-    float4 primaryGuide0,
-    float4 primaryGuide1,
-    out float4 selectedGuide0,
-    out float4 selectedGuide1,
-    out float transparencyMask,
-    out float biasColorMask)
+void BuildDlssMasks(int2 pixel, out float transparencyMask, out float biasColorMask)
 {
     float4 surface = _MCDlssSurfaceSignal.Load(int3(pixel, 0));
     float4 reflection = _MCDlssReflectionSignal.Load(int3(pixel, 0));
     float4 transmission = _MCDlssTransmissionSignal.Load(int3(pixel, 0));
 
-    float surfaceWeight = ComputeDlssLuminance(surface.rgb);
-    float3 stableReflection = _FrameEmissionSum.Load(int3(pixel, 0)).rgb / max((float)_SamplesPerPixel, 1.0);
-    float reflectionWeight = ComputeDlssLuminance(reflection.rgb + stableReflection);
-    float transmissionWeight = ComputeDlssLuminance(transmission.rgb);
-
-    selectedGuide0 = primaryGuide0;
-    selectedGuide1 = primaryGuide1;
-
-    float selectedWeight = surfaceWeight;
-
-    if (reflectionWeight > selectedWeight)
-    {
-        selectedWeight = reflectionWeight;
-        selectedGuide0 = _ReflectionGuide0.Load(int3(pixel, 0));
-        selectedGuide1 = _ReflectionGuide1.Load(int3(pixel, 0));
-    }
-
-    if (transmissionWeight > selectedWeight)
-    {
-        selectedGuide0 = _TransmissionGuide0.Load(int3(pixel, 0));
-        selectedGuide1 = _TransmissionGuide1.Load(int3(pixel, 0));
-    }
+    int3 coord = int3(pixel, 0);
+    float surfaceWeight = ComputeDlssLuminance(surface.rgb * _PrimaryDiffuseAlbedo.Load(coord).rgb);
+    float3 stableReflection = _FrameEmissionSum.Load(coord).rgb / max((float)_SamplesPerPixel, 1.0);
+    float reflectionWeight = ComputeDlssLuminance(reflection.rgb * _PrimarySpecularF0.Load(coord).rgb + stableReflection);
+    float transmissionWeight = ComputeDlssLuminance(transmission.rgb * _PrimaryTransmissionTint.Load(coord).rgb);
 
     float secondaryWeight = reflectionWeight + transmissionWeight;
     float totalWeight = max(surfaceWeight + secondaryWeight, 1e-5);
@@ -146,23 +127,12 @@ void CSPrepareBuffers(uint3 id : SV_DispatchThreadID)
     float4 primaryGuide0 = _Guide0.Load(int3(pixel, 0));
     float4 primaryGuide1 = _Guide1.Load(int3(pixel, 0));
 
-    float4 selectedGuide0;
-    float4 selectedGuide1;
     float transparencyMask;
     float biasColorMask;
+    BuildDlssMasks(pixel, transparencyMask, biasColorMask);
+    _MCPreparedDepth[pixel] = ViewDepthToDeviceDepth(primaryGuide0.w);
 
-    SelectDlssGuides(
-        pixel,
-        primaryGuide0,
-        primaryGuide1,
-        selectedGuide0,
-        selectedGuide1,
-        transparencyMask,
-        biasColorMask);
-
-    _MCPreparedDepth[pixel] = ViewDepthToDeviceDepth(selectedGuide0.w);
-
-    float2 motion = -selectedGuide1.xy;
+    float2 motion = -primaryGuide1.xy;
     if (!IsFiniteFloat2(motion))
         motion = 0.0;
 
@@ -173,4 +143,66 @@ void CSPrepareBuffers(uint3 id : SV_DispatchThreadID)
     _MCPreparedMotionVectors[pixel] = preparedMotion;
     _MCDlssTransparencyMask[pixel] = transparencyMask;
     _MCDlssBiasColorMask[pixel] = biasColorMask;
+}
+
+Texture2D<float4> _FrameSurfaceSignalSum;
+Texture2D<float4> _FrameReflectionSignalSum;
+Texture2D<float4> _FrameTransmissionSignalSum;
+Texture2D<float> _PrimaryRoughness;
+RWTexture2D<float4> _CompositeOutput;
+RWTexture2D<float4> _RRSpecularAlbedo;
+RWTexture2D<float4> _RRNormalRoughness;
+float4x4 _InvViewProjMatrix;
+float4x4 _ViewMatrix;
+float4 _CameraWorldPos;
+float _FarClipNdc;
+int _IsOrthographic;
+
+float3 EvaluateRayReconstructionSpecularAlbedo(float3 f0, float alpha, float noV)
+{
+    float noV2 = noV * noV;
+    float alpha2 = alpha * alpha;
+    float2 xLinear = float2(1.0, noV);
+    float2 yLinear = float2(1.0, alpha);
+    float3 yCubic = float3(1.0, alpha, alpha * alpha2);
+    float3 xBias = float3(1.0, noV, noV * noV2);
+    float3 xScale = float3(1.0, noV2, noV * noV2);
+    const float2x2 biasNumerator = float2x2(0.99044, -1.28514, 1.29678, -0.755907);
+    const float3x3 biasDenominator = float3x3(1.0, 2.92338, 59.4188, 20.3225, -27.0302, 222.592, 121.563, 626.13, 316.627);
+    const float2x2 scaleNumerator = float2x2(0.0365463, 3.32707, 9.0632, -9.04756);
+    const float3x3 scaleDenominator = float3x3(1.0, 3.59685, -1.36772, 9.04401, -16.3174, 9.22949, 5.56589, 19.7886, -20.2123);
+    float bias = dot(mul(biasNumerator, xLinear), yLinear) / dot(mul(biasDenominator, xBias), yCubic);
+    float scale = dot(mul(scaleNumerator, xLinear), yLinear) / dot(mul(scaleDenominator, xScale), yCubic);
+    return saturate(f0 * max(scale, 0.0) + max(bias, 0.0) * saturate(f0.g * 50.0));
+}
+
+[numthreads(8, 8, 1)]
+void CSPrepareRayReconstruction(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_Width || id.y >= (uint)_Height)
+        return;
+
+    int3 coord = int3(id.xy, 0);
+    float4 surface = _FrameSurfaceSignalSum.Load(coord);
+    float4 reflection = _FrameReflectionSignalSum.Load(coord);
+    float4 transmission = _FrameTransmissionSignalSum.Load(coord);
+    float3 f0 = _PrimarySpecularF0.Load(coord).rgb;
+    float3 radiance = surface.rgb * max(_PrimaryDiffuseAlbedo.Load(coord).rgb, 0.01)
+        + reflection.rgb * max(f0, 0.04)
+        + transmission.rgb * max(_PrimaryTransmissionTint.Load(coord).rgb, 0.01)
+        + _FrameEmissionSum.Load(coord).rgb;
+    float invSpp = rcp(max((float)_SamplesPerPixel, 1.0));
+    _CompositeOutput[id.xy] = float4(radiance * invSpp, saturate(max(surface.a, transmission.a) * invSpp));
+
+    float4 guide = _Guide0.Load(coord);
+    float roughness = saturate(_PrimaryRoughness.Load(coord));
+    _RRNormalRoughness[id.xy] = float4(guide.xyz, roughness);
+    float2 ndc = (float2(id.xy) + 0.5) * (2.0 / float2(_Width, _Height)) - 1.0;
+    float4 worldFar = mul(_InvViewProjMatrix, float4(ndc, _FarClipNdc, 1.0));
+    float3 toViewer = _IsOrthographic != 0 ? _ViewMatrix[2].xyz : _CameraWorldPos.xyz * worldFar.w - worldFar.xyz;
+    float noV = saturate(abs(dot(guide.xyz, toViewer)) * rsqrt(max(dot(toViewer, toViewer), 1e-12)));
+    _RRSpecularAlbedo[id.xy] = float4(EvaluateRayReconstructionSpecularAlbedo(f0, roughness * roughness, noV), 1.0);
+    _MCPreparedDepth[id.xy] = ViewDepthToDeviceDepth(guide.w);
+    float2 motion = ConvertMotion(-_Guide1.Load(coord).xy);
+    _MCPreparedMotionVectors[id.xy] = IsFiniteFloat2(motion) ? motion : 0.0;
 }

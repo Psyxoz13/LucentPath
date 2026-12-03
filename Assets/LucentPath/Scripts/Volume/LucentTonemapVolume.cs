@@ -44,7 +44,7 @@ namespace LucentPath.Rendering
         { }
     }
 
-    [Serializable, VolumeComponentMenu("Post-processing/Lucent Tonemap")]
+    [Serializable, VolumeComponentMenu("LucentPath/Tonemapping")]
     [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
     public class LucentTonemapVolume : VolumeComponent, IPostProcessComponent
     {
@@ -61,6 +61,12 @@ namespace LucentPath.Rendering
         public BoolParameter ApplyInSceneView = new(false);
 
         public bool IsActive() => active && Mode.value != LucentTonemapMode.None;
+
+        public override void Override(VolumeComponent state, float interpFactor)
+        {
+            if (interpFactor >= .5f)
+                base.Override(state, 1f);
+        }
 
         [Obsolete("Unused. #from(2023.1)")]
         public bool IsTileCompatible() => false;

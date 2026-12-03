@@ -7,21 +7,40 @@ namespace LucentPath.EditorUi.RendererSettings
     {
         public PathTracingSection(LucentPathRendererSettingsEditor editor)
             : base(
-                "Path Tracing",
+                "Integrator",
                 "Controls how paths are spawned, how far they travel, how much lighting is sampled, and when tracing stops.",
                 () => editor.IsPathTracingSectionExpanded,
                 editor.OnPathTracingSectionVisibilityChanged,
                 new EditorCardBase<RendererSettingsEditorContext>[]
                 {
                     new SamplingCard(editor),
+                    new PathReuseCard(editor),
                     new BounceDistanceCard(editor),
                     new BounceCountCard(editor),
                     new LightingCard(editor),
                     new SubsurfaceCard(editor),
                     new SurfaceBiasCard(editor),
-                    new RadianceCacheCard(editor)
+                    new RadianceCacheCard(editor),
+                    new CheckerboardCard(editor)
                 })
         { }
+    }
+
+    internal sealed class PathReuseCard : RendererSettingsEditorCardBase
+    {
+        public PathReuseCard(LucentPathRendererSettingsEditor editor)
+            : base(editor, "Spatial Path Reuse", "Skips diffuse continuations using world-space lighting history.")
+        { }
+
+        public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
+        {
+            var settings = Asset.PathReuseSettings;
+            if (settings == null)
+                return;
+
+            AddToggleField(parent, "Spatial Path Reuse", () => settings.IsEnabled, value => settings.IsEnabled = value,
+                "Reuse nearby indirect lighting and correct it with freshly traced paths. Requires at least two Surface bounces and Path Guiding disabled.");
+        }
     }
 
     internal class SubsurfaceCard : RendererSettingsEditorCardBase

@@ -141,7 +141,7 @@ namespace LucentPath.EditorUi.Core
         public VisualElement CreateSectionElement<TContext>(
             EditorSectionBase<TContext> section,
             TContext context,
-            Action<VisualElement, EditorCardBase<TContext>> buildCard)
+            Action<VisualElement, EditorCardBase<TContext>> buildCard, bool compact = false)
             where TContext : EditorUiContext
         {
             if (section == null)
@@ -167,13 +167,13 @@ namespace LucentPath.EditorUi.Core
             content.style.marginTop = 0f;
             content.style.marginRight = 0f;
             content.style.marginBottom = 0f;
-            content.style.paddingLeft = Chrome.Metrics.SectionContentPaddingLeft;
+            content.style.paddingLeft = compact ? 0f : Chrome.Metrics.SectionContentPaddingLeft;
             content.style.paddingTop = Chrome.Metrics.SectionBottomSpacing;
-            content.style.paddingRight = Chrome.Metrics.SectionContentPaddingRight;
+            content.style.paddingRight = compact ? 0f : Chrome.Metrics.SectionContentPaddingRight;
             content.style.paddingBottom = 0f;
             content.style.display = section.GetExpanded() ? DisplayStyle.Flex : DisplayStyle.None;
 
-            var header = CreateSectionHeaderElement(section, sectionElement, content);
+            var header = CreateSectionHeaderElement(section, sectionElement, content, compact);
 
             sectionElement.Add(header);
             section.BuildUiToolkit(context, content, buildCard);
@@ -773,12 +773,13 @@ namespace LucentPath.EditorUi.Core
             }
         }
 
-        private VisualElement CreateSectionHeaderElement<TContext>(EditorSectionBase<TContext> section, VisualElement sectionElement, VisualElement content)
+        private VisualElement CreateSectionHeaderElement<TContext>(EditorSectionBase<TContext> section, VisualElement sectionElement, VisualElement content, bool compact)
             where TContext : EditorUiContext
         {
-            var header = new VisualElement();
+            Button button = compact ? new Button { tooltip = section.Hint } : null;
+            VisualElement header = button != null ? button : new VisualElement();
 
-            header.style.height = Chrome.Metrics.SectionHeaderHeight;
+            header.style.height = compact ? Chrome.Metrics.SectionHeaderHeight - 12f : Chrome.Metrics.SectionHeaderHeight;
             header.style.flexDirection = FlexDirection.Row;
             header.style.alignItems = Align.Center;
             header.style.backgroundColor = Chrome.Palette.PanelSoftColor;
@@ -802,14 +803,26 @@ namespace LucentPath.EditorUi.Core
             titleLabel.style.fontSize = 12;
             titleLabel.style.color = Chrome.Palette.TextColor;
 
-            var hintLabel = new Label(section.Hint);
-
-            hintLabel.style.fontSize = 10;
-            hintLabel.style.color = Chrome.Palette.MutedTextColor;
-            hintLabel.style.translate = new Translate(0f, SectionHeaderHintVerticalOffset);
-
             textColumn.Add(titleLabel);
-            textColumn.Add(hintLabel);
+            if (compact)
+            {
+                header.style.marginLeft = 0f;
+                header.style.marginRight = 0f;
+                header.style.marginTop = 0f;
+                header.style.marginBottom = 0f;
+                header.style.borderLeftWidth = 0f;
+                header.style.borderRightWidth = 0f;
+                header.style.borderTopWidth = 0f;
+                header.style.borderBottomWidth = 0f;
+            }
+            else
+            {
+                var hintLabel = new Label(section.Hint);
+                hintLabel.style.fontSize = 10;
+                hintLabel.style.color = Chrome.Palette.MutedTextColor;
+                hintLabel.style.translate = new Translate(0f, SectionHeaderHintVerticalOffset);
+                textColumn.Add(hintLabel);
+            }
             header.Add(arrow);
             header.Add(textColumn);
 
@@ -822,13 +835,17 @@ namespace LucentPath.EditorUi.Core
                 content.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
-            header.RegisterCallback<ClickEvent>(
-                _ =>
+            void ToggleSection()
             {
                 section.SetExpanded(section.GetExpanded() == false);
                 RefreshHeader();
                 Refresh();
-            });
+            }
+
+            if (button != null)
+                button.clicked += ToggleSection;
+            else
+                header.RegisterCallback<ClickEvent>(_ => ToggleSection());
 
             RegisterRefresh(RefreshHeader);
 

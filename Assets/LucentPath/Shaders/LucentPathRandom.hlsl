@@ -46,7 +46,6 @@ struct PathSampler
     uint sampleIndex;
     uint pixelSeed;
     uint planeSeed;
-    uint blueNoiseLayer;
 };
 
 uint Hash(uint x)
@@ -128,8 +127,9 @@ bool IsBlueNoiseAvailable()
     return _BlueNoiseEnabled != 0 && _BlueNoiseLayerCount > 0 && _BlueNoiseTileWidth > 0 && _BlueNoiseTileHeight > 0;
 }
 
-uint GetBlueNoiseCranleyPattersonBits(uint2 pixel, uint layer, uint dimension)
+uint GetBlueNoiseDigitalShift(uint2 pixel, uint dimension)
 {
+    uint layer = dimension % (uint)_BlueNoiseLayerCount;
     float2 r2 = frac(0.5 + (float)dimension * float2(0.75487766624669276, 0.56984029099805326));
     uint shiftedX = (pixel.x + (uint)(r2.x * _BlueNoiseTileWidth)) % (uint)_BlueNoiseTileWidth;
     uint shiftedY = (pixel.y + (uint)(r2.y * _BlueNoiseTileHeight)) % (uint)_BlueNoiseTileHeight;
@@ -156,7 +156,6 @@ PathSampler CreatePathSampler(uint2 pixel, uint sampleIndex, uint planeSeed)
     pathSampler.sampleIndex = sampleIndex;
     pathSampler.planeSeed = planeSeed;
     pathSampler.pixelSeed = Hash2(pixel) ^ planeSeed;
-    pathSampler.blueNoiseLayer = _BlueNoiseLayerCount > 0 ? sampleIndex % (uint)_BlueNoiseLayerCount : 0u;
     return pathSampler;
 }
 
@@ -176,7 +175,7 @@ uint GetSobolSampleBits(PathSampler pathSampler, uint dimension)
     if (IsBlueNoiseAvailable())
     {
         uint scrambled = NestedUniformOwenScramble(sobol, Hash((dimension * 0x9E3779B9u) ^ 0xBB67AE85u ^ pathSampler.planeSeed));
-        return scrambled + GetBlueNoiseCranleyPattersonBits(pathSampler.pixel, pathSampler.blueNoiseLayer, dimension);
+        return scrambled ^ GetBlueNoiseDigitalShift(pathSampler.pixel, dimension);
     }
     return NestedUniformOwenScramble(sobol, Hash(pathSampler.pixelSeed ^ (dimension * 0x9E3779B9u) ^ 0xBB67AE85u));
 }

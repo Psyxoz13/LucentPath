@@ -6,7 +6,7 @@ namespace LucentPath.EditorUi.RendererSettings
     {
         public TemporalDenoisingSection(LucentPathRendererSettingsEditor editor)
             : base(
-                "Temporal Denoising",
+                "Native Denoiser",
                 "Controls how history is reused, when it is rejected, and how spatial filtering cleans the result.",
                 () => editor.IsTemporalSectionExpanded,
                 editor.OnTemporalSectionVisibilityChanged,
@@ -17,8 +17,7 @@ namespace LucentPath.EditorUi.RendererSettings
                     new HistoryConfidenceCard(editor),
                     new DisocclusionRecoveryCard(editor),
                     new AtrousFilterCard(editor),
-                    new FireflySuppressionCard(editor),
-                    new TaaCard(editor)
+                    new FireflySuppressionCard(editor)
                 })
         { }
     }

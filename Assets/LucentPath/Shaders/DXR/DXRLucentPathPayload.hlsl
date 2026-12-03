@@ -77,6 +77,12 @@ void InitRayPayloadMiss(inout RayPayload payload, float hitDistance, uint rayTyp
     payload.g8 = 0u;
 }
 
+void InitRayPayloadVisibility(inout RayPayload payload, float hitDistance, uint rayType)
+{
+    InitRayPayloadMiss(payload, hitDistance, rayType);
+    payload.g6 |= 1u << 25u;
+}
+
 void MarkRayPayloadMiss(inout RayPayload payload)
 {
     payload.g6 &= ~(1u << 25u);

@@ -1,7 +1,9 @@
 #pragma kernel CSReduceLuminance
 #pragma kernel CSBuildCdf
 #pragma kernel CSBuildAlias
+#pragma kernel CSPresampleEnvironment LUCENT_BUILD_ENVIRONMENT_SAMPLES
 
+#if !defined(LUCENT_BUILD_ENVIRONMENT_SAMPLES)
 TextureCube<float4> _SourceCubemap;
 SamplerState sampler_SourceCubemap;
 
@@ -135,3 +137,31 @@ void CSBuildAlias(uint3 id : SV_DispatchThreadID)
     while (smallTop > 0u)
         _EnvAliasProb[_EnvAliasSmall[--smallTop]] = 1.0;
 }
+
+#else
+#include "../LucentPathCommon.hlsl"
+#include "../LucentPathResources.hlsl"
+#include "../LucentPathRandom.hlsl"
+#include "EnvSampler.hlsl"
+#include "EnvImportanceSampling.hlsl"
+
+RWStructuredBuffer<EnvironmentSample> _EnvironmentSamples;
+uint _EnvironmentSampleSeed;
+
+[numthreads(64, 1, 1)]
+void CSPresampleEnvironment(uint3 id : SV_DispatchThreadID)
+{
+    uint seed = Hash(_EnvironmentSampleSeed ^ Hash(id.x + 0xB5297A4Du));
+    float selector = Random01(seed);
+    float jitterX = Random01(seed);
+    float jitterY = Random01(seed);
+    float3 direction;
+    float3 radiance;
+    float pdf;
+    SampleEnvironmentImportance(selector, float2(jitterX, jitterY), direction, radiance, pdf);
+    EnvironmentSample sample;
+    sample.directionPdf = float4(direction, pdf);
+    sample.radiance = float4(radiance, 0.0);
+    _EnvironmentSamples[id.x] = sample;
+}
+#endif

@@ -1018,6 +1018,67 @@ float SurfaceFastHistoryScale(int2 pixel, float4 guide0, float4 guide1, float4 g
 
 #endif
 
+float ReflectionLightChange(uint2 pixel, int2 prevPixel)
+{
+    uint2 current = _ReflectionLightSupport.Load(int3(pixel, 0));
+    uint2 previous = _PrevReflectionLightSupport.Load(int3(prevPixel, 0));
+    bool lightChanged = _PointLightConfigurationChanged != 0;
+    uint currentSupportBits = lightChanged ? current.y : current.x & 255u;
+    uint previousSupportBits = lightChanged ? previous.y : previous.x & 255u;
+    if (current.x == previous.x && currentSupportBits == previousSupportBits)
+        return 0.0;
+
+    float currentSupport = (float)currentSupportBits / 255.0;
+    float prevSupport = (float)previousSupportBits / 255.0;
+    bool sameLight = (current.x >> 8) == (previous.x >> 8);
+    const float minimumChange = 0.18;
+    float change = sameLight ? abs(currentSupport - prevSupport) : max(currentSupport, prevSupport);
+    if (!lightChanged && sameLight && currentSupport < prevSupport)
+        change = max(change, (prevSupport - currentSupport) / max(prevSupport, minimumChange));
+
+    return smoothstep(minimumChange, 0.78, change);
+}
+
+#if defined(LUCENT_ACCUMULATE_SPECULAR)
+float ReflectionLuminanceLimit(
+    uint2 pixel, float2 reflectedIdentity, float reflectorIdentity, float luminance, bool shaded)
+{
+    if (luminance <= 1e-6)
+        return luminance;
+
+    static const int2 offsets[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+    float invSampleCount = rcp(max((float)_SamplesPerPixel, 1.0));
+    float upperLuminance = shaded
+        ? max(0.0, ComputeLuminance(_FrameReflectionSignalSum.Load(int3(pixel, 0)).rgb) * invSampleCount)
+        : 0.0;
+    if (upperLuminance >= luminance)
+        return luminance;
+
+    uint sampleCount = shaded ? 1u : 0u;
+    for (int i = 0; i < 4; ++i)
+    {
+        int2 tap = int2(pixel) + offsets[i];
+        if (any(tap < 0) || any(tap >= int2(_Width, _Height)))
+            continue;
+        if (!CheckerboardShadePixel(uint2(tap)))
+            continue;
+
+        int3 address = int3(tap, 0);
+        if (any(_ReflectionGuide1.Load(address).zw != reflectedIdentity) || _Guide1.Load(address).z != reflectorIdentity)
+            continue;
+
+        float sampleLuminance = ComputeLuminance(_FrameReflectionSignalSum.Load(address).rgb) * invSampleCount;
+        if (sampleLuminance >= luminance)
+            return luminance;
+
+        upperLuminance = max(upperLuminance, sampleLuminance);
+        ++sampleCount;
+    }
+
+    return sampleCount >= 2u ? upperLuminance : luminance;
+}
+#endif
+
 bool ResolveSignalHistory(
     uint guideKind,
     uint signalKind,
@@ -1219,6 +1280,13 @@ bool ResolveSignalHistory(
     }
 
     float effectivePrevHistoryLength = prevHistoryLength * historyConfidence;
+    if (signalKind == PATH_SIGNAL_REFLECTION && !skyHistory)
+    {
+        float lightChange = ReflectionLightChange(pixel, bestHistoryPixel);
+        effectivePrevHistoryLength = lerp(effectivePrevHistoryLength, min(effectivePrevHistoryLength, 0.25), lightChange);
+        historyConfidence *= (1.0 - lightChange);
+        currentWeight = max(currentWeight, lightChange);
+    }
     float totalSamples = effectivePrevHistoryLength + currentWeight;
     historyAlpha = currentWeight > 0.0 ? currentWeight / totalSamples : 0.0;
     // A reconstructed checkerboard observation does not add to the age.
@@ -1231,6 +1299,29 @@ bool ResolveSignalHistory(
             ? footprintLimitedLength
             : max(1.0, min(effectivePrevHistoryLength, footprintLimitedLength));
     }
+
+#if defined(LUCENT_ACCUMULATE_SPECULAR)
+    float reflectionAlpha = currentGuide2.y * currentGuide2.y;
+    if (signalKind == PATH_SIGNAL_REFLECTION && !skyHistory && currentGuide2.z >= 0.0 &&
+        reflectionAlpha <= REFLECTION_HISTORY_MAX_SPECULAR_ALPHA && motionPixels > REFLECTION_HISTORY_LIMIT_MOTION_PIXELS)
+    {
+        float historyLuminance = ComputeLuminance(historySignal.rgb);
+        float currentLuminance = ComputeLuminance(currentSignal.rgb);
+        if (!foldCurrentSample || (historyAlpha < 1.0 && historyLuminance > currentLuminance))
+        {
+            float luminance = foldCurrentSample ? historyLuminance : max(historyLuminance, currentLuminance);
+            float limit = ReflectionLuminanceLimit(pixel, currentGuide1.zw, currentGuide2.z, luminance, foldCurrentSample);
+            if (historyLuminance > limit)
+            {
+                float scale = limit / historyLuminance;
+                historySignal.rgb *= scale;
+                historyMoments.xy *= float2(scale, scale * scale);
+            }
+            if (!foldCurrentSample && currentLuminance > limit)
+                currentSignal.rgb *= limit / currentLuminance;
+        }
+    }
+#endif
 
     accumulatedSignal = lerp(historySignal, currentSignal, historyAlpha);
 

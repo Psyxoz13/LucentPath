@@ -28,7 +28,6 @@ namespace LucentPath.EditorUi.RendererSettings
                 () => GetGameCameraFarDistance(float.PositiveInfinity),
                 "Maximum travel distance allowed for secondary bounce rays.");
 
-            AddBounceDistanceVisualizationElement(parent);
         }
     }
 }

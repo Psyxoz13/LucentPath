@@ -1,5 +1,6 @@
 using LucentPath.Rendering.Settings;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -12,6 +13,63 @@ namespace LucentPath.Streamline
     {
         private const string NativePluginName = "LucentPathStreamline";
         private const int EvaluateDlssRrEventId = 1;
+        private static readonly Dictionary<EntityId, int> _viewports = new();
+        private static readonly SortedSet<int> _availableViewports = new();
+        private static int _nextViewportId;
+        private static int _nextFrameIndex;
+#if UNITY_EDITOR
+        private const string FrameReservationKey = "LucentPath.Streamline.FrameReservation";
+        private const int FrameReservationSize = 4096;
+        private static int _frameReservationEnd;
+#endif
+
+        internal static int GetNextFrameIndex()
+        {
+#if UNITY_EDITOR
+            // The native Streamline session outlives both renderer recreation and assembly reload.
+            if (_nextFrameIndex == _frameReservationEnd)
+            {
+                int firstIndex = Mathf.Max(1, (int)Math.Min(int.MaxValue / 2, Time.realtimeSinceStartupAsDouble * 1000));
+                _nextFrameIndex = UnityEditor.SessionState.GetInt(FrameReservationKey, firstIndex);
+                _frameReservationEnd = _nextFrameIndex + FrameReservationSize;
+                UnityEditor.SessionState.SetInt(FrameReservationKey, _frameReservationEnd);
+            }
+#endif
+            return _nextFrameIndex++;
+        }
+
+        internal static int GetViewportId(Camera camera)
+        {
+            var cameraId = camera.GetEntityId();
+            if (_viewports.TryGetValue(cameraId, out var viewport))
+                return viewport;
+
+            using var pooled = UnityEngine.Pool.ListPool<EntityId>.Get(out var destroyed);
+            foreach (var other in _viewports)
+            {
+                if (Resources.EntityIdToObject(other.Key) == null)
+                {
+                    destroyed.Add(other.Key);
+                    _availableViewports.Add(other.Value);
+                }
+            }
+            foreach (var other in destroyed)
+                _viewports.Remove(other);
+
+            if (_availableViewports.Count > 0)
+            {
+                viewport = _availableViewports.Min;
+                _availableViewports.Remove(viewport);
+            }
+            else
+            {
+                // The native bridge maps both 0 and 1 to Streamline viewport 1.
+                viewport = ++_nextViewportId;
+            }
+
+            _viewports.Add(cameraId, viewport);
+            return viewport;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct Matrix4x4Native
@@ -169,9 +227,18 @@ namespace LucentPath.Streamline
             settings.Validate();
 
             string applicationId = NormalizeNgxIdentifier(settings.ApplicationId);
-            string projectId = string.IsNullOrWhiteSpace(settings.ProjectId) == false ? settings.ProjectId : fallbackProjectId;
+            string projectId = NormalizeNgxIdentifier(settings.ProjectId);
+            if (string.IsNullOrEmpty(projectId))
+                projectId = NormalizeNgxIdentifier(settings.UnityProjectId);
+            if (string.IsNullOrEmpty(projectId) && Guid.TryParse(fallbackProjectId, out Guid fallbackGuid) && fallbackGuid != Guid.Empty)
+                projectId = fallbackGuid.ToString();
 
-            projectId = NormalizeNgxIdentifier(projectId);
+            if (string.IsNullOrEmpty(applicationId) && !string.IsNullOrEmpty(projectId) &&
+                (!Guid.TryParse(projectId, out Guid projectGuid) || projectGuid == Guid.Empty))
+            {
+                error = "The NGX Project ID override must be a non-empty GUID. Clear the override to use the Unity project GUID.";
+                return false;
+            }
 
             if (string.IsNullOrWhiteSpace(applicationId) && string.IsNullOrWhiteSpace(projectId))
             {
@@ -180,21 +247,46 @@ namespace LucentPath.Streamline
                 return false;
             }
 
-            string logDirectory = ResolveProjectPath(settings.LogDirectory);
-
-            if (string.IsNullOrEmpty(logDirectory) == false)
+            try
             {
-                Directory.CreateDirectory(logDirectory);
-            }
+                string logDirectory = Application.isEditor || Path.IsPathRooted(settings.LogDirectory)
+                    ? ResolveProjectPath(settings.LogDirectory)
+                    : Path.Combine(Application.persistentDataPath, settings.LogDirectory);
+                if (!string.IsNullOrEmpty(logDirectory))
+                    Directory.CreateDirectory(logDirectory);
 
-            return TryInitialize(
-                ResolveProjectPath(settings.RuntimeDirectory),
-                logDirectory,
-                applicationId,
-                projectId,
-                settings.IsLoadDownloadedPlugins,
-                settings.IsOverTheAirUpdatesAllowed,
-                out error);
+                return TryInitialize(ResolveRuntimeDirectory(settings), logDirectory, applicationId,
+                    projectId, settings.IsLoadDownloadedPlugins, settings.IsOverTheAirUpdatesAllowed, out error);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                error = $"Streamline could not open the configured runtime or log directory. {ex.Message}";
+                return false;
+            }
+        }
+
+        internal static void PrepareSharedNgx(StreamlineSettings settings, string fallbackProjectId)
+        {
+            if (settings == null)
+                return;
+
+            try
+            {
+                if (File.Exists(Path.Combine(ResolveRuntimeDirectory(settings), "nvngx_dlss.dll")))
+                    TryInitialize(settings, fallbackProjectId, out _);
+            }
+            catch (ArgumentException)
+            { }
+        }
+
+        private static string ResolveRuntimeDirectory(StreamlineSettings settings)
+        {
+            string directory = settings.RuntimeDirectory;
+            if (!string.IsNullOrWhiteSpace(directory) && directory != StreamlineSettings.DefaultRuntimeDirectory)
+                return ResolveProjectPath(directory);
+
+            string bundled = Application.isEditor ? "LucentPath/Plugins/x86_64" : "Plugins/x86_64";
+            return Path.Combine(Application.dataPath, bundled);
         }
 
         public static bool IsDlssRayReconstructionSupported(out string error)
@@ -217,6 +309,20 @@ namespace LucentPath.Streamline
             {
                 error = $"{NativePluginName}.dll does not expose the expected support-check entry point: {ex.Message}";
 
+                return false;
+            }
+        }
+
+        public static bool TryGetRayReconstructionOptimalSize(int mode, int outputWidth, int outputHeight, out int inputWidth, out int inputHeight)
+        {
+            inputWidth = 0;
+            inputHeight = 0;
+            try
+            {
+                return LPStreamline_GetRayReconstructionOptimalSize(mode, outputWidth, outputHeight, out inputWidth, out inputHeight) != 0;
+            }
+            catch (EntryPointNotFoundException)
+            {
                 return false;
             }
         }
@@ -417,6 +523,9 @@ namespace LucentPath.Streamline
 
         [DllImport(NativePluginName)]
         private static extern int LPStreamline_IsDlssRayReconstructionSupported();
+
+        [DllImport(NativePluginName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int LPStreamline_GetRayReconstructionOptimalSize(int mode, int outputWidth, int outputHeight, out int inputWidth, out int inputHeight);
 
         [DllImport(NativePluginName)]
         private static extern IntPtr LPStreamline_CreateEvaluateRequest(ref EvaluateDesc desc);

@@ -6,6 +6,11 @@ namespace LucentPath.Rendering
     internal class EnvironmentImportanceSampler : System.IDisposable
     {
         private const int SamplingResolution = 256;
+        private const int PresampleCount = 256 * 16;
+        private const int PresampleGroupSize = 64;
+
+        private static readonly int _environmentSamplesProperty = Shader.PropertyToID("_EnvironmentSamples");
+        private static readonly int _environmentSampleSeedProperty = Shader.PropertyToID("_EnvironmentSampleSeed");
 
         private static readonly int _sourceCubemapProperty = Shader.PropertyToID("_SourceCubemap");
         private static readonly int _envLuminanceProperty = Shader.PropertyToID("_EnvLuminance");
@@ -32,11 +37,13 @@ namespace LucentPath.Rendering
         private ComputeBuffer _aliasIndexBuffer;
         private ComputeBuffer _aliasSmallBuffer;
         private ComputeBuffer _aliasLargeBuffer;
+        private ComputeBuffer _environmentSamples;
         private ComputeShader _buildShader;
 
         private int _kernelReduce = -1;
         private int _kernelBuildCdf = -1;
         private int _kernelBuildAlias = -1;
+        private int _kernelPresample = -1;
         private bool _isReady;
 
         public bool IsReady => _isReady;
@@ -56,6 +63,9 @@ namespace LucentPath.Rendering
             _kernelReduce = shader != null ? shader.FindKernel("CSReduceLuminance") : -1;
             _kernelBuildCdf = shader != null ? shader.FindKernel("CSBuildCdf") : -1;
             _kernelBuildAlias = shader != null ? shader.FindKernel("CSBuildAlias") : -1;
+            _kernelPresample = shader != null && shader.HasKernel("CSPresampleEnvironment")
+                ? shader.FindKernel("CSPresampleEnvironment")
+                : -1;
         }
 
         public void EnsureBuffers()
@@ -171,6 +181,21 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(shader, EnvSamplingReadyProperty, _isReady ? 1 : 0);
         }
 
+        public bool TryPresample(CommandBuffer cmd, RenderTexture cubemap, int frameIndex)
+        {
+            if (!_isReady || _kernelPresample < 0 || cubemap == null)
+                return false;
+
+            _environmentSamples ??= new ComputeBuffer(PresampleCount, 8 * sizeof(float), ComputeBufferType.Structured);
+            BindKernel(cmd, _buildShader, _kernelPresample);
+            cmd.SetComputeTextureParam(_buildShader, _kernelPresample, PipelineShaderProperties.EnvironmentCubemapProperty, cubemap);
+            cmd.SetComputeIntParam(_buildShader, _environmentSampleSeedProperty, frameIndex);
+            cmd.SetComputeBufferParam(_buildShader, _kernelPresample, _environmentSamplesProperty, _environmentSamples);
+            cmd.DispatchCompute(_buildShader, _kernelPresample, PresampleCount / PresampleGroupSize, 1, 1);
+            cmd.SetGlobalBuffer(_environmentSamplesProperty, _environmentSamples);
+            return true;
+        }
+
         public void Dispose()
         {
             ReleaseBuffer(ref _luminanceBuffer);
@@ -180,6 +205,7 @@ namespace LucentPath.Rendering
             ReleaseBuffer(ref _aliasIndexBuffer);
             ReleaseBuffer(ref _aliasSmallBuffer);
             ReleaseBuffer(ref _aliasLargeBuffer);
+            ReleaseBuffer(ref _environmentSamples);
 
             _isReady = false;
         }

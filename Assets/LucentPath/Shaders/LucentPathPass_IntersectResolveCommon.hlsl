@@ -330,6 +330,18 @@ void StorePrimaryTransmissionSkyGuideEvent(
         reservedFlags);
 }
 
+uint PackReflectionLightReceiver(SurfaceData surface, float3 previousPosition, uint hasPrevious)
+{
+    float roughness = SurfaceGuideRoughness(surface);
+    if (roughness > 0.18 || surface.transmissionWeight > 1e-4 ||
+        abs(dot(surface.normal, surface.geomNormal)) < 0.999 ||
+        (hasPrevious != 0u && distance(previousPosition, surface.position) > 0.002))
+        return 0u;
+    uint roughnessByte = (uint)round(saturate(roughness) * 255.0);
+    uint packedNormal = _LucentPackOct32(surface.normal);
+    return max(((packedNormal >> 4) & 0xfffu) | ((packedNormal >> 8) & 0xfff000u) | (roughnessByte << 24), 1u);
+}
+
 void StoreSecondaryGuideEvent(
     uint2 pixel,
     uint signalKind,
@@ -342,7 +354,8 @@ void StoreSecondaryGuideEvent(
     float3 previousWorldPosition,
     uint previousPositionValid,
     PathState state,
-    uint reserved)
+    uint reserved,
+    uint lightReceiver)
 {
     float secondaryHitDistance = max(hitDistance, 1e-4);
     bool reflectionSignal = signalKind == PATH_SIGNAL_REFLECTION;
@@ -379,7 +392,10 @@ void StoreSecondaryGuideEvent(
         _ReflectionGuideEvent0[pixel] = PackSecondaryGuideEvent0(eventData);
         _ReflectionGuideEvent1[pixel] = PackSecondaryGuideEvent1(eventData);
         _ReflectionGuideEvent2[pixel] = PackSecondaryGuideEvent2(eventData);
-        _ReflectionGuideEvent3[pixel] = PackSecondaryGuideEvent3(eventData);    }
+        uint4 packedEvent = PackSecondaryGuideEvent3(eventData);
+        packedEvent.w = lightReceiver;
+        _ReflectionGuideEvent3[pixel] = packedEvent;
+    }
     else if (signalKind == PATH_SIGNAL_TRANSMISSION)
     {
         _TransmissionGuideEvent0[pixel] = PackSecondaryGuideEvent0(eventData);
@@ -488,14 +504,17 @@ void ResolveSurfaceTerminal(
             uint previousPositionValid = ResolveSecondaryPreviousWorldPosition(surface, previousWorldPosition);
             uint reserved = _PathPlane == PATH_PLANE_SECOND_DELTA_REFLECTION ? LUCENT_PATH_SECONDARY_GUIDE_RESERVED_REAR_REFLECTION : 0u;
             uint reflectionFlags = replaceSkyGuide ? flags | LUCENT_PATH_SECONDARY_GUIDE_FLAG_PRIMARY_SKY : flags;
-            StoreSecondaryGuideEvent(pixel, signalKind, ray, reflectionDistance, surface, stableId, historyVersion, reflectionFlags, previousWorldPosition, previousPositionValid, state, reserved);
+            StoreSecondaryGuideEvent(pixel, signalKind, ray, reflectionDistance, surface, stableId, historyVersion, reflectionFlags, previousWorldPosition, previousPositionValid, state, reserved,
+                _PathPlane == PATH_PLANE_DELTA_REFLECTION && state.depth == 1u
+                    ? PackReflectionLightReceiver(surface, previousWorldPosition, previousPositionValid)
+                    : 0u);
         }
         else if (signalKind == PATH_SIGNAL_TRANSMISSION && _TransmissionHitDistance[pixel] <= 0.0)
         {
             _TransmissionHitDistance[pixel] = secondarySegmentDistance;
             float3 previousWorldPosition;
             uint previousPositionValid = ResolveSecondaryPreviousWorldPosition(surface, previousWorldPosition);
-            StoreSecondaryGuideEvent(pixel, signalKind, ray, secondarySegmentDistance, surface, stableId, historyVersion, flags, previousWorldPosition, previousPositionValid, state, 0u);
+            StoreSecondaryGuideEvent(pixel, signalKind, ray, secondarySegmentDistance, surface, stableId, historyVersion, flags, previousWorldPosition, previousPositionValid, state, 0u, 0u);
         }
     }
 }

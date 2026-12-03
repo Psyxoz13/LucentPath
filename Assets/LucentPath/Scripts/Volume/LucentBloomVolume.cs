@@ -5,7 +5,7 @@ using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
-    [Serializable, VolumeComponentMenu("Post-processing/Lucent Bloom")]
+    [Serializable, VolumeComponentMenu("LucentPath/Bloom")]
     [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
     public class LucentBloomVolume : VolumeComponent, IPostProcessComponent
     {

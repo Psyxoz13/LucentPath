@@ -1,4 +1,3 @@
-using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace LucentPath.EditorUi.RendererSettings
@@ -21,15 +20,9 @@ namespace LucentPath.EditorUi.RendererSettings
                 return;
             }
 
-            var pathTracingSettings = Asset.PathTracingSettings;
-
             AddToggleField(parent, "Enabled",
                 () => settings.IsEnabled, value => settings.IsEnabled = value,
                 "Enables online path guiding (currently: deposits the incident-radiance directional field per cell).");
-
-            var slotCountField = AddIntSliderField(parent, "Slot Count Exponent",
-                () => settings.SlotCountExponent, value => settings.SlotCountExponent = value, 16, 23,
-                "Log2 of the number of guiding cells. Higher = fewer collisions, more memory (2^exp x 264 bytes). Changing it reallocates the field.");
 
             var baseCellSizeField = AddMinFloatField(parent, "Base Cell Size",
                 () => settings.BaseCellSize, value => settings.BaseCellSize = value, 1e-4f,
@@ -45,8 +38,8 @@ namespace LucentPath.EditorUi.RendererSettings
 
             var minDepthField = AddIntSliderField(parent, "Min Depth",
                 () => settings.MinDepth, value => settings.MinDepth = value,
-                () => 1,
-                () => pathTracingSettings != null ? Mathf.Max(1, pathTracingSettings.SurfaceBounces) : 16,
+                1,
+                16,
                 "Earliest bounce depth at which a vertex deposits/guides. 1 = guide from the primary hit's continuation onward.");
 
             var guideFractionField = AddFloatSliderField(parent, "Guide Fraction",
@@ -57,7 +50,6 @@ namespace LucentPath.EditorUi.RendererSettings
                 () => settings.TemporalDecay, value => settings.TemporalDecay = value, 0f, .999f,
                 "Per-frame multiplicative decay of the learned field (exponential moving average). Lower = adapts faster to camera/light motion but noisier; higher = more stable but staler. A cell whose decayed count reaches zero frees its hash slot for reuse.");
 
-            RegisterConditionalElement(slotCountField, () => settings.IsEnabled);
             RegisterConditionalElement(baseCellSizeField, () => settings.IsEnabled);
             RegisterConditionalElement(lodScaleField, () => settings.IsEnabled);
             RegisterConditionalElement(minSamplesField, () => settings.IsEnabled);

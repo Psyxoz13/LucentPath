@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using LucentPath.Rendering.Settings;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace LucentPath.Rendering
+{
+    internal static class LucentPathRenderingDebugger
+    {
+        private sealed class CameraInfo
+        {
+            public LucentPathDebugVisualizationMode? DebugView;
+            public LucentCameraRenderSettings Settings;
+            public bool HasRendered;
+            public string RequestedReconstruction;
+            public string ActiveReconstruction;
+            public string LastReset;
+            public int ResetCount;
+        }
+
+        private static readonly Dictionary<EntityId, CameraInfo> _cameras = new();
+        private static Camera _selectedCamera;
+        private static Camera SelectedCamera => _selectedCamera != null ? _selectedCamera : Camera.main;
+        private static CameraInfo SelectedInfo =>
+            SelectedCamera is { } camera && camera != null && _cameras.TryGetValue(camera.GetEntityId(), out var info) ? info : null;
+
+        public static void Register()
+        {
+            if (!Debug.isDebugBuild)
+                return;
+
+            var manager = DebugManager.instance;
+            if (manager.GetPanel("LucentPath") != null)
+                return;
+
+            var panel = manager.GetPanel("LucentPath", createIfNull: true);
+            panel.children.Add(new DebugUI.CameraSelector
+            {
+                getter = () => SelectedCamera,
+                setter = value => _selectedCamera = value as Camera
+            });
+
+            var views = Enum.GetNames(typeof(LucentPathDebugVisualizationMode));
+            var names = new GUIContent[views.Length + 1];
+            var values = new int[names.Length];
+            names[0] = new GUIContent("Renderer Default");
+            values[0] = -1;
+            for (int i = 0; i < views.Length; ++i)
+            {
+                names[i + 1] = new GUIContent(views[i]);
+                values[i + 1] = i;
+            }
+
+            panel.children.Add(new DebugUI.EnumField
+            {
+                displayName = "Debug View",
+                enumNames = names,
+                enumValues = values,
+                getter = GetDebugView,
+                setter = SetDebugView,
+                getIndex = () => GetDebugView() + 1,
+                setIndex = _ => { }
+            });
+            AddValue(panel, "Reconstruction Requested", info => info.RequestedReconstruction);
+            AddValue(panel, "Reconstruction Active", info => info.ActiveReconstruction);
+            AddValue(panel, "Samples Per Pixel", info => info.Settings.SamplesPerPixel);
+            AddValue(panel, "Bounces (Surface / Reflection / Transmission)", info =>
+                $"{info.Settings.SurfaceBounces} / {info.Settings.ReflectionBounces} / {info.Settings.TransmissionBounces}");
+            AddValue(panel, "Native Late Passes (Surface / Reflection / Transmission)", info =>
+                info.ActiveReconstruction == "DLSS Ray Reconstruction" ? "Bypassed by Ray Reconstruction" :
+                    $"{info.Settings.SurfaceAtrousIterations - 1} / {info.Settings.ReflectionAtrousIterations - 1} / {info.Settings.TransmissionAtrousIterations - 1}");
+            AddValue(panel, "Sampling Profile Override", info => info.Settings.HasSamplingOverride ? "Active" : "Renderer default");
+            AddValue(panel, "Light Paths Profile Override", info => info.Settings.HasLightPathsOverride ? "Active" : "Renderer default");
+            AddValue(panel, "Native Denoiser Profile Override", info => info.Settings.HasDenoiserOverride ? "Active" : "Renderer default");
+            AddValue(panel, "Bloom Intensity", info => info.Settings.Bloom.Intensity);
+            AddValue(panel, "Tonemapping", info => info.Settings.TonemapMode);
+            AddValue(panel, "History Resets", info => info.ResetCount);
+            AddValue(panel, "Last History Reset", info => info.LastReset);
+        }
+
+        public static LucentPathDebugVisualizationMode ResolveDebugView(Camera camera, LucentPathDebugVisualizationMode fallback) =>
+            Debug.isDebugBuild && camera != null && _cameras.TryGetValue(camera.GetEntityId(), out var info) ? info.DebugView ?? fallback : fallback;
+
+        public static void Record(Camera camera, LucentCameraRenderSettings settings, string requested, string active, string reset)
+        {
+            if (!Debug.isDebugBuild)
+                return;
+
+            var info = GetCameraInfo(camera);
+            info.Settings = settings;
+            info.RequestedReconstruction = requested;
+            info.ActiveReconstruction = active;
+            info.HasRendered = true;
+            if (reset != null)
+            {
+                info.LastReset = reset;
+                ++info.ResetCount;
+            }
+        }
+
+        private static int GetDebugView() => (int?)SelectedInfo?.DebugView ?? -1;
+
+        private static void SetDebugView(int value)
+        {
+            var camera = SelectedCamera;
+            if (camera == null)
+                return;
+
+            GetCameraInfo(camera).DebugView = value < 0 ? null : (LucentPathDebugVisualizationMode)value;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
+            UnityEditor.SceneView.RepaintAll();
+#endif
+        }
+
+        private static CameraInfo GetCameraInfo(Camera camera)
+        {
+            var id = camera.GetEntityId();
+            if (_cameras.TryGetValue(id, out var info))
+                return info;
+
+            using var pooled = UnityEngine.Pool.ListPool<EntityId>.Get(out var destroyed);
+            foreach (var otherId in _cameras.Keys)
+            {
+                if (Resources.EntityIdToObject(otherId) == null)
+                    destroyed.Add(otherId);
+            }
+            foreach (var otherId in destroyed)
+                _cameras.Remove(otherId);
+
+            info = new CameraInfo();
+            _cameras.Add(id, info);
+            return info;
+        }
+
+        private static void AddValue(DebugUI.Panel panel, string label, Func<CameraInfo, object> read)
+        {
+            panel.children.Add(new DebugUI.Value
+            {
+                displayName = label,
+                getter = () => SelectedInfo is { HasRendered: true } info ? read(info) ?? "—" : "Camera has not rendered"
+            });
+        }
+    }
+}

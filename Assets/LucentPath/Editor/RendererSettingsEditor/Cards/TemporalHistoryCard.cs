@@ -53,7 +53,6 @@ namespace LucentPath.EditorUi.RendererSettings
                 () => temporalHistorySettings.ShadowAntiLagRadius, value => temporalHistorySettings.ShadowAntiLagRadius = value, 0, 2,
                 "Neighborhood radius used to average current shadow visibility before change detection (suppresses 1-spp noise).");
 
-            AddTemporalHistoryVisualizationElement(parent);
         }
     }
 }

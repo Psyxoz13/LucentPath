@@ -6,7 +6,8 @@ namespace LucentPath.Rendering.Settings
     {
         NvidiaDefault = 0,
         PresetD = 4,
-        PresetE = 5
+        PresetE = 5,
+        PresetF = 6
     }
 
     [Serializable]
@@ -21,10 +22,24 @@ namespace LucentPath.Rendering.Settings
         public bool IsFallbackToUnityDlssOrNative = true;
         public bool IsWarnWhenUnavailable = true;
 
-        public string RuntimeDirectory = "Assets/LucentPath/Plugins/x86_64";
+        internal const string DefaultRuntimeDirectory = "Assets/LucentPath/Plugins/x86_64";
+        public string RuntimeDirectory = DefaultRuntimeDirectory;
         public string LogDirectory = "Logs/Streamline";
         public string ApplicationId = string.Empty;
         public string ProjectId = string.Empty;
+        [UnityEngine.SerializeField, UnityEngine.HideInInspector] private string _unityProjectId;
+
+        internal string UnityProjectId
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return UnityEditor.PlayerSettings.productGUID.ToString();
+#else
+                return _unityProjectId;
+#endif
+            }
+        }
 
         public bool IsManualHookingUsed = true;
         public bool IsFrameBasedResourceTaggingUsed = true;
@@ -42,6 +57,10 @@ namespace LucentPath.Rendering.Settings
         public StreamlineDlssRayReconstructionPreset BalancedPreset = StreamlineDlssRayReconstructionPreset.PresetD;
         public StreamlineDlssRayReconstructionPreset PerformancePreset = StreamlineDlssRayReconstructionPreset.PresetD;
         public StreamlineDlssRayReconstructionPreset UltraPerformancePreset = StreamlineDlssRayReconstructionPreset.PresetD;
+
+#if UNITY_EDITOR
+        internal void SetUnityProjectId(string projectId) => _unityProjectId = projectId;
+#endif
 
         public void Validate()
         {

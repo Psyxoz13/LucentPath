@@ -137,6 +137,30 @@ bool SampleEnvironmentImportance(float u1, float2 jitter, out float3 outDirectio
     return outPdf > 0.0;
 }
 
+#if defined(LUCENT_ENVIRONMENT_PRESAMPLED) || defined(LUCENT_BUILD_ENVIRONMENT_SAMPLES)
+struct EnvironmentSample
+{
+    float4 directionPdf;
+    float4 radiance;
+};
+#endif
+
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
+StructuredBuffer<EnvironmentSample> _EnvironmentSamples;
+
+bool SamplePresampledEnvironment(uint2 pixel, uint bounce, float u, out float3 direction, out float3 radiance, out float pdf)
+{
+    const uint samplesPerSegment = 16u;
+    uint segment = Hash((pixel.x >> 4) + (pixel.y >> 4) * 65537u + bounce * 0x9E3779B9u) & 255u;
+    uint sampleIndex = min((uint)(saturate(u) * samplesPerSegment), samplesPerSegment - 1u);
+    EnvironmentSample sample = _EnvironmentSamples[segment * samplesPerSegment + sampleIndex];
+    direction = sample.directionPdf.xyz;
+    radiance = sample.radiance.xyz;
+    pdf = sample.directionPdf.w;
+    return pdf > 0.0;
+}
+#endif
+
 float EvaluateEnvironmentPdf(float3 direction)
 {
     if (_EnvSamplingReady == 0 || _EnvSamplingResolution <= 0)

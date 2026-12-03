@@ -1,4 +1,3 @@
-using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace LucentPath.EditorUi.RendererSettings
@@ -6,7 +5,7 @@ namespace LucentPath.EditorUi.RendererSettings
     internal class BounceCountCard : RendererSettingsEditorCardBase
     {
         public BounceCountCard(LucentPathRendererSettingsEditor editor)
-            : base(editor, "Bounces", "Per-channel bounce budgets and path termination.")
+            : base(editor, "Path Termination", "Russian roulette starts after the selected bounce.")
         { }
 
         public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
@@ -20,52 +19,13 @@ namespace LucentPath.EditorUi.RendererSettings
 
             AddIntSliderField(
                 parent,
-                "Surface Bounces",
-                () => pathTracingSettings.SurfaceBounces,
-                value =>
-            {
-                pathTracingSettings.SurfaceBounces = value;
-            },
-                1,
-                16,
-                "Bounce budget for paths whose primary surface is diffuse/glossy.");
-
-            AddIntSliderField(
-                parent,
-                "Reflection Bounces",
-                () => pathTracingSettings.ReflectionBounces,
-                value =>
-            {
-                pathTracingSettings.ReflectionBounces = value;
-            },
-                1,
-                16,
-                "Bounce budget for paths whose primary surface is a reflection-dominant material (mirror/conductor). Also used as the PSR reflection-guide chain length.");
-
-            AddIntSliderField(
-                parent,
-                "Transmission Bounces",
-                () => pathTracingSettings.TransmissionBounces,
-                value =>
-            {
-                pathTracingSettings.TransmissionBounces = value;
-            },
-                1,
-                16,
-                "Bounce budget for paths whose primary surface is transmissive (glass).");
-
-            AddIntSliderField(
-                parent,
                 "Russian Roulette Start",
                 () => pathTracingSettings.RussianRouletteStart,
                 value => pathTracingSettings.RussianRouletteStart = value,
-                () => 1,
-                () => Mathf.Min(
-                    pathTracingSettings.SurfaceBounces,
-                    Mathf.Min(pathTracingSettings.ReflectionBounces, pathTracingSettings.TransmissionBounces)) + 1,
+                1,
+                17,
                 "Bounce index at which probabilistic path termination begins.");
 
-            AddBounceCountVisualizationElement(parent);
         }
     }
 }

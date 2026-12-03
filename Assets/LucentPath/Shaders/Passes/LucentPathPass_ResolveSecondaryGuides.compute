@@ -2,6 +2,7 @@
 #pragma only_renderers d3d11 metal vulkan
 
 #include "../LucentPathPassShared.hlsl"
+#include "../LucentPathHitPack.hlsl"
 
 #define LUCENT_PATH_SECONDARY_GUIDE_THREAD_GROUP_X 8
 #define LUCENT_PATH_SECONDARY_GUIDE_THREAD_GROUP_Y 4
@@ -284,6 +285,73 @@ SecondaryGuideSample ResolveSecondaryMakeCurrentOnlyGuide(
     return guide;
 }
 
+RWTexture2D<uint2> _ReflectionLightSupport;
+
+uint EncodeReflectionLightSupport(GpuLight light, float support)
+{
+    uint4 position = asuint(light.positionRange);
+    uint4 radiance = asuint(light.colorIntensity);
+    uint key = Hash(position.x ^ Hash(position.y) ^ Hash(position.z) ^ Hash(position.w));
+    key = Hash(key ^ radiance.x ^ Hash(radiance.y) ^ Hash(radiance.z) ^ Hash(radiance.w) ^ asuint(light.areaData.x));
+    return (key & 0xffffff00u) | (uint)round(saturate(support) * 255.0);
+}
+
+uint2 ResolveReflectionLightSupport(uint2 pixel, GpuSecondaryGuideEvent evt, uint packedPlane)
+{
+    if (_LightCount == 0)
+        return 0u;
+
+    float4 primaryGuide = _Guide0.Load(int3(pixel, 0));
+    if (IsSkyGuide(primaryGuide))
+        return 0u;
+
+    float roughness = saturate(_PrimaryRoughness.Load(int3(pixel, 0)));
+    bool glass = saturate(_Guide2.Load(int3(pixel, 0)).z) > 1e-4;
+    if (glass ? packedPlane == 0u : roughness > 0.18)
+        return 0u;
+
+    Ray ray = GenerateGuideCameraRay(pixel);
+    float3 normal = SafeNormalize(primaryGuide.xyz, float3(0.0, 1.0, 0.0));
+    float3 receiver = ray.origin + ray.direction * _PrimaryHitDistance.Load(int3(pixel, 0));
+    float3 incoming = ray.direction;
+    if (glass)
+    {
+        incoming = SafeNormalize(evt.worldNormalOrDirection, reflect(incoming, normal));
+        receiver += evt.hitDistance * incoming;
+        uint normalBits = ((packedPlane & 0xfffu) << 4) | ((packedPlane & 0xfff000u) << 8);
+        normal = _LucentUnpackOct32(normalBits);
+        roughness = (float)(packedPlane >> 24) / 255.0;
+    }
+
+    float3 mirror = reflect(incoming, normal);
+    float best = 0.0;
+    uint2 packed = 0u;
+    for (int i = 0; i < _LightCount; i++)
+    {
+        GpuLight light = _Lights[i];
+        if (light.directionType.w != LIGHT_TYPE_POINT || light.colorIntensity.w <= 0.0)
+            continue;
+        float3 toLight = light.positionRange.xyz - receiver;
+        float along = dot(toLight, mirror);
+        if (along <= 0.0 || dot(toLight, normal) <= 0.0 ||
+            dot(toLight, toLight) >= light.positionRange.w * light.positionRange.w)
+            continue;
+
+        float3 lateral = toLight - along * mirror;
+        float radius = 2.0 * (light.areaData.x + roughness * roughness * along);
+        float relativeDistance = dot(lateral, lateral) / max(radius * radius, 1e-6);
+        float support = 1.0 - smoothstep(0.25, 1.0, relativeDistance);
+        float broadSupport = 1.0 - smoothstep(0.25, 1.0, relativeDistance * (4.0 / 9.0));
+        if (broadSupport > best)
+        {
+            best = broadSupport;
+            packed.x = EncodeReflectionLightSupport(light, support);
+            packed.y = (uint)round(broadSupport * 255.0);
+        }
+    }
+    return packed;
+}
+
 SecondaryGuideSample ResolveSecondaryMakeGuide(uint2 pixel, GpuSecondaryGuideEvent currentEvent, bool reflectionChannel)
 {
     if (currentEvent.valid == 0u)
@@ -349,11 +417,12 @@ void CSResolveSecondaryGuides(uint3 id : SV_DispatchThreadID)
         return;
 
     uint2 pixel = id.xy;
+    uint4 reflectionEvent3 = _ReflectionGuideEvent3.Load(int3(pixel, 0));
     GpuSecondaryGuideEvent reflectionEvent = UnpackSecondaryGuideEvent(
         _ReflectionGuideEvent0.Load(int3(pixel, 0)),
         _ReflectionGuideEvent1.Load(int3(pixel, 0)),
         _ReflectionGuideEvent2.Load(int3(pixel, 0)),
-        _ReflectionGuideEvent3.Load(int3(pixel, 0)));
+        reflectionEvent3);
     GpuSecondaryGuideEvent transmissionEvent = UnpackSecondaryGuideEvent(
         _TransmissionGuideEvent0.Load(int3(pixel, 0)),
         _TransmissionGuideEvent1.Load(int3(pixel, 0)),
@@ -361,6 +430,7 @@ void CSResolveSecondaryGuides(uint3 id : SV_DispatchThreadID)
         _TransmissionGuideEvent3.Load(int3(pixel, 0)));
 
     SecondaryGuideSample reflectionGuide = ResolveSecondaryMakeGuide(pixel, reflectionEvent, true);
+    _ReflectionLightSupport[pixel] = ResolveReflectionLightSupport(pixel, reflectionEvent, reflectionEvent3.w);
     SecondaryGuideSample transmissionGuide = ResolveSecondaryMakeGuide(pixel, transmissionEvent, false);
 
     _ReflectionGuide0[pixel] = reflectionGuide.guide0;

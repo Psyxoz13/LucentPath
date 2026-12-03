@@ -11,6 +11,8 @@ namespace LucentPath.EditorUi.RendererSettings
                 "Controls Streamline plugin discovery, log output, and official initialization flags used by the native bridge.")
         { }
 
+        public override bool ShouldDraw(RendererSettingsEditorContext context) => Asset?.StreamlineSettings?.IsRuntimeActive == true;
+
         public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
         {
             var settings = Asset?.StreamlineSettings;
@@ -19,9 +21,6 @@ namespace LucentPath.EditorUi.RendererSettings
             {
                 return;
             }
-
-            AddToggleField(parent, "Enable Streamline", () => settings.IsStreamlineEnabled, value => settings.IsStreamlineEnabled = value,
-                "Loads the native NVIDIA Streamline bridge. Unity DLSS Super Resolution does not require this; Streamline is used here for DLSS Ray Reconstruction.");
 
             RegisterConditionalElement(
                 AddTextField(parent, "Runtime Directory", () => settings.RuntimeDirectory, value => settings.RuntimeDirectory = value,
@@ -34,25 +33,11 @@ namespace LucentPath.EditorUi.RendererSettings
 
             RegisterConditionalElement(
                 AddTextField(parent, "NGX Application ID", () => settings.ApplicationId, value => settings.ApplicationId = value,
-                "NVIDIA-provided numeric application id passed to slInit. Required by Streamline for NGX features such as DLSS Ray Reconstruction."),
+                "Optional numeric ID assigned by NVIDIA. An empty field uses the Unity project GUID."),
                 () => settings.IsStreamlineActive);
 
             RegisterConditionalElement(AddTextField(parent, "NGX Project ID", () => settings.ProjectId, value => settings.ProjectId = value,
-                "Optional NVIDIA NGX project id. Leave empty unless NVIDIA provides one for the Streamline integration."),
-                () => settings.IsStreamlineActive);
-
-            RegisterConditionalElement(
-                AddToggleField(parent, "Manual Hooking", () => settings.IsManualHookingUsed, value => settings.IsManualHookingUsed = value,
-                "Required for Unity native-plugin integration: the bridge binds Unity's real D3D12 device and command list."),
-                () => settings.IsStreamlineActive);
-
-            RegisterConditionalElement(
-                AddToggleField(
-                    parent,
-                    "Frame-Based Resource Tagging",
-                    () => settings.IsFrameBasedResourceTaggingUsed,
-                    value => settings.IsFrameBasedResourceTaggingUsed = value,
-                    "Required by Streamline 2.11 slSetTagForFrame."),
+                "Optional project GUID override for NGX. An empty field uses the Unity project GUID."),
                 () => settings.IsStreamlineActive);
 
             RegisterConditionalElement(

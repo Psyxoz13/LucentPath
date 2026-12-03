@@ -54,10 +54,17 @@ namespace LucentPath.Rendering
 
             _pipelineResources.PrepareBuffers = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare Buffers", "CSPrepareBuffers");
 
+            _pipelineResources.PrepareRayReconstruction = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare Ray Reconstruction", "CSPrepareRayReconstruction");
+
             _pipelineResources.DecayGuidingField = FindKernel(
                 _pipelineResources.Asset.PrepareBuffersCompute,
                 "Decay Guiding Field",
                 "CSDecayGuidingField");
+
+            var prepareCompute = _pipelineResources.Asset.PrepareBuffersCompute;
+            _pipelineResources.ClearPathReuse = FindKernel(prepareCompute, "Clear Path Reuse", "CSClearPathReuse");
+            _pipelineResources.FinishPathReuse = FindKernel(prepareCompute, "Finish Path Reuse", "CSFinishPathReuseContinuations");
+            _pipelineResources.ResolvePathReuse = FindKernel(prepareCompute, "Resolve Path Reuse", "CSResolvePathReuse");
 
             _pipelineResources.BuildLightingAliases = FindKernel(
                 _pipelineResources.Asset.AccumulateFrameCompute,
@@ -117,6 +124,7 @@ namespace LucentPath.Rendering
                 ? FindKernel(shadeCompute, "Shade Advance", "CSShadeAdvance")
                 : default;
 
+
             var compactCompute = _pipelineResources.Asset.CompactPathsCompute;
 
             _pipelineResources.ClearPathArgs = compactCompute != null
@@ -129,6 +137,9 @@ namespace LucentPath.Rendering
 
             _pipelineResources.BuildShadeArgs = compactCompute != null
                 ? FindKernel(compactCompute, "Build Shade Args", "CSBuildShadeArgs")
+                : default;
+            _pipelineResources.BeginPathReuse = compactCompute != null
+                ? FindKernel(compactCompute, "Compact Path Reuse Rays", "CSCompactPathReuseContinuations")
                 : default;
 
             var taaCompute = _pipelineResources.Asset.TaaCompute;
@@ -190,7 +201,8 @@ namespace LucentPath.Rendering
             bool isOrthographic,
             CameraLensState lensState,
             int frameIndex,
-            bool hasValidHistory)
+            bool hasValidHistory,
+            bool useCheckerboard)
         {
             cmd.SetComputeIntParam(compute, AccumulationSampleCountProperty, Mathf.Max(0, state.SampleCount));
             cmd.SetComputeIntParam(compute, WidthProperty, state.Width);
@@ -199,7 +211,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(compute, AnalyticAreaLightCountProperty, analyticAreaLightCount);
             cmd.SetComputeIntParam(compute, FrameIndexProperty, frameIndex);
             cmd.SetComputeIntParam(compute, FrameParityProperty, frameIndex & 1);
-            cmd.SetComputeIntParam(compute, EnableCheckerboardProperty, _pipelineResources.Asset.CheckerboardSettings.IsEnabled ? 1 : 0);
+            cmd.SetComputeIntParam(compute, EnableCheckerboardProperty, useCheckerboard ? 1 : 0);
             cmd.SetComputeIntParam(compute, IsOrthographicProperty, isOrthographic ? 1 : 0);
             cmd.SetComputeIntParam(compute, HasValidHistoryProperty, hasValidHistory ? 1 : 0);
             cmd.SetComputeFloatParam(compute, NearClipNdcProperty, nearClipNdc);
@@ -214,14 +226,14 @@ namespace LucentPath.Rendering
             cmd.SetComputeMatrixParam(compute, PrevViewProjMatrixProperty, prevViewProj);
             cmd.SetComputeMatrixParam(compute, PrevViewMatrixProperty, prevViewMatrix);
 
-            cmd.SetComputeIntParam(compute, SamplesPerPixelProperty, Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.SamplesPerPixel));
-            cmd.SetComputeIntParam(compute, SurfaceBouncesProperty, Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.SurfaceBounces));
-            cmd.SetComputeIntParam(compute, ReflectionBouncesProperty, Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.ReflectionBounces));
+            cmd.SetComputeIntParam(compute, SamplesPerPixelProperty, state.FrameSettings.SamplesPerPixel);
+            cmd.SetComputeIntParam(compute, SurfaceBouncesProperty, state.FrameSettings.SurfaceBounces);
+            cmd.SetComputeIntParam(compute, ReflectionBouncesProperty, state.FrameSettings.ReflectionBounces);
 
             cmd.SetComputeIntParam(
                 compute,
                 TransmissionBouncesProperty,
-                Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.TransmissionBounces));
+                state.FrameSettings.TransmissionBounces);
 
             cmd.SetComputeFloatParam(
                 compute,
@@ -235,7 +247,7 @@ namespace LucentPath.Rendering
 
             cmd.SetComputeFloatParam(compute, DirectIntensityProperty, _pipelineResources.Asset.PathTracingSettings.DirectIntensity);
             cmd.SetComputeFloatParam(compute, SurfaceBiasProperty, _pipelineResources.Asset.PathTracingSettings.SurfaceBias);
-            cmd.SetComputeIntParam(compute, DebugVisualizationModeProperty, (int)_pipelineResources.Asset.PathTracingSettings.DebugVisualizationMode);
+            cmd.SetComputeIntParam(compute, DebugVisualizationModeProperty, (int)state.FrameSettings.DebugVisualization);
 
             cmd.SetComputeIntParam(
                 compute,
@@ -392,7 +404,7 @@ namespace LucentPath.Rendering
                 return;
             }
 
-            int capacity = state.RadianceCacheBuffer.count / DXRCameraResourceCache.RadianceCacheEntryStride;
+            int capacity = state.RadianceCacheCapacity;
 
             cmd.SetComputeBufferParam(kernel.Compute, kernel.Kernel, RadianceCacheProperty, state.RadianceCacheBuffer);
             cmd.SetComputeIntParam(kernel.Compute, RadianceCacheCapacityProperty, capacity);
@@ -419,7 +431,8 @@ namespace LucentPath.Rendering
             bool isOrthographic,
             CameraLensState lensState,
             int frameIndex,
-            bool hasValidHistory)
+            bool hasValidHistory,
+            bool useCheckerboard)
         {
             cmd.SetRayTracingIntParam(shader, AccumulationSampleCountProperty, Mathf.Max(0, state.SampleCount));
             cmd.SetRayTracingIntParam(shader, WidthProperty, state.Width);
@@ -428,7 +441,7 @@ namespace LucentPath.Rendering
             cmd.SetRayTracingIntParam(shader, AnalyticAreaLightCountProperty, analyticAreaLightCount);
             cmd.SetRayTracingIntParam(shader, FrameIndexProperty, frameIndex);
             cmd.SetRayTracingIntParam(shader, FrameParityProperty, frameIndex & 1);
-            cmd.SetRayTracingIntParam(shader, EnableCheckerboardProperty, _pipelineResources.Asset.CheckerboardSettings.IsEnabled ? 1 : 0);
+            cmd.SetRayTracingIntParam(shader, EnableCheckerboardProperty, useCheckerboard ? 1 : 0);
             cmd.SetRayTracingIntParam(shader, IsOrthographicProperty, isOrthographic ? 1 : 0);
             cmd.SetRayTracingIntParam(shader, HasValidHistoryProperty, hasValidHistory ? 1 : 0);
             cmd.SetRayTracingFloatParam(shader, NearClipNdcProperty, nearClipNdc);
@@ -443,18 +456,18 @@ namespace LucentPath.Rendering
             cmd.SetRayTracingMatrixParam(shader, PrevViewProjMatrixProperty, prevViewProj);
             cmd.SetRayTracingMatrixParam(shader, PrevViewMatrixProperty, prevViewMatrix);
 
-            cmd.SetRayTracingIntParam(shader, SamplesPerPixelProperty, Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.SamplesPerPixel));
-            cmd.SetRayTracingIntParam(shader, SurfaceBouncesProperty, Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.SurfaceBounces));
+            cmd.SetRayTracingIntParam(shader, SamplesPerPixelProperty, state.FrameSettings.SamplesPerPixel);
+            cmd.SetRayTracingIntParam(shader, SurfaceBouncesProperty, state.FrameSettings.SurfaceBounces);
 
             cmd.SetRayTracingIntParam(
                 shader,
                 ReflectionBouncesProperty,
-                Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.ReflectionBounces));
+                state.FrameSettings.ReflectionBounces);
 
             cmd.SetRayTracingIntParam(
                 shader,
                 TransmissionBouncesProperty,
-                Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.TransmissionBounces));
+                state.FrameSettings.TransmissionBounces);
 
             cmd.SetRayTracingFloatParam(
                 shader,
@@ -523,7 +536,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(
                 compute,
                 RadianceCacheCapacityProperty,
-                state.RadianceCacheBuffer.count / DXRCameraResourceCache.RadianceCacheEntryStride);
+                state.RadianceCacheCapacity);
 
             var radianceCacheSettings = _pipelineResources.Asset.RadianceCacheSettings;
 
@@ -623,10 +636,13 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel.Kernel, TransmissionGuideEvent3Property, state.TransmissionGuideEvent.Event3.nameID);
         }
 
-        public void BindResolveSecondaryGuideResources(CommandBuffer cmd, CameraState state)
+        public void BindResolveSecondaryGuideResources(CommandBuffer cmd, CameraState state, int lightCount)
         {
             var compute = _pipelineResources.ResolveSecondaryGuides.Compute;
             var kernel = _pipelineResources.ResolveSecondaryGuides.Kernel;
+            cmd.SetComputeBufferParam(compute, kernel, LightsProperty, _pipelineResources.LightBuffer);
+            cmd.SetComputeIntParam(compute, LightCountProperty, lightCount);
+            cmd.SetComputeTextureParam(compute, kernel, ReflectionLightSupportProperty, state.ReflectionLightSupport.nameID);
 
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuideEvent0Property, state.ReflectionGuideEvent.Event0.nameID);
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuideEvent1Property, state.ReflectionGuideEvent.Event1.nameID);
@@ -659,6 +675,7 @@ namespace LucentPath.Rendering
         public void BindTemporalAccumulationResources(CommandBuffer cmd, CameraState state)
         {
             var compute = _pipelineResources.AccumulateFrame.Compute;
+            cmd.SetComputeIntParam(compute, PointLightConfigurationChangedProperty, state.PointLightConfigurationChanged ? 1 : 0);
 
             BindAccumulationTextures(cmd, state, compute, _pipelineResources.AccumulateFrame.Kernel);
             BindAccumulationTextures(cmd, state, compute, _pipelineResources.AccumulateFrameSpecular.Kernel);
@@ -765,6 +782,8 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, Guide1Property, state.SurfaceSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, Guide2Property, state.SurfaceSignal.Guide2.nameID);
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide0Property, state.ReflectionSignal.Guide0.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide1Property, state.ReflectionSignal.Guide1.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide2Property, state.ReflectionSignal.Guide2.nameID);
 
             DispatchCompute(cmd, _pipelineResources.CheckerboardResolve, Mathf.CeilToInt(state.Width / 16f), groupsY);
         }
@@ -889,9 +908,8 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(compute, WidthProperty, state.Width);
             cmd.SetComputeIntParam(compute, HeightProperty, state.Height);
             cmd.SetComputeIntParam(compute, HasValidHistoryProperty, hasValidHistory ? 1 : 0);
-            var pathSettings = _pipelineResources.Asset.PathTracingSettings;
-            cmd.SetComputeIntParam(compute, SamplesPerPixelProperty, Mathf.Max(1, pathSettings.SamplesPerPixel));
-            cmd.SetComputeIntParam(compute, DebugVisualizationModeProperty, (int)pathSettings.DebugVisualizationMode);
+            cmd.SetComputeIntParam(compute, SamplesPerPixelProperty, state.FrameSettings.SamplesPerPixel);
+            cmd.SetComputeIntParam(compute, DebugVisualizationModeProperty, (int)state.FrameSettings.DebugVisualization);
             cmd.SetComputeFloatParam(compute, TaaFeedbackProperty, feedback);
             cmd.SetComputeTextureParam(compute, kernel, TaaCurrentColorProperty, current.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TaaPrevColorProperty, state.PrevResult.nameID);
@@ -948,6 +966,8 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, FrameSurfaceSignalSumProperty, state.FrameSurfaceSignalSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameReflectionSignalSumProperty, state.FrameReflectionSignalSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, ReflectionPrePassSignalProperty, state.ReflectionPrePassSignal.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, ReflectionLightSupportProperty, state.ReflectionLightSupport.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PrevReflectionLightSupportProperty, state.PrevReflectionLightSupport.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameTransmissionSignalSumProperty, state.FrameTransmissionSignalSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameShadowSumUavProperty, state.FrameShadowSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameEmissionSumProperty, state.FrameEmissionSum.nameID);

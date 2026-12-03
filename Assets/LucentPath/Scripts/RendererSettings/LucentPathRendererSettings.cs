@@ -3,11 +3,11 @@ using LucentPath.Upscale.DLSS;
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
-    [CreateAssetMenu(menuName = "Rendering/LucentPath Renderer Settings")]
-    public class LucentPathRendererSettings : ScriptableObject
+    public abstract class LucentPathRendererSettings : LucentPathUrpRendererData
     {
         public Action OnValidated;
 
@@ -30,6 +30,7 @@ namespace LucentPath.Rendering
         public DlssSettings DlssSettings = new();
         public StreamlineSettings StreamlineSettings = new();
         public PathTracingSettings PathTracingSettings = new();
+        public PathReuseSettings PathReuseSettings = new();
         public TemporalHistorySettings TemporalHistorySettings = new();
         public TemporalHistoryRejectionSettings TemporalHistoryRejectionSettings = new();
         public TemporalHistoryConfidenceSettings TemporalHistoryConfidenceSettings = new();
@@ -46,15 +47,17 @@ namespace LucentPath.Rendering
         public void ValidateForEditor()
         {
             DlssSettings.Validate();
+            StreamlineSettings.SetUnityProjectId(UnityEditor.PlayerSettings.productGUID.ToString());
             StreamlineSettings.Validate();
-            OnValidate();
+            OnValidated?.Invoke();
             UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
         }
 
 #endif
 
-        private void OnValidate()
+        protected override void OnValidate()
         {
+            base.OnValidate();
             OnValidated?.Invoke();
         }
     }

@@ -73,14 +73,23 @@ void WriteMaterialCache(GpuSurfaceHit surfaceHit, uint geometryIndex)
     _MaterialCache[instanceIndex] = entry;
 }
 
-RWStructuredBuffer<uint> _DeltaReflectionPathIndices;
+RWByteAddressBuffer _DeltaReflectionPrimaryHits;
 RWStructuredBuffer<uint> _DeltaReflectionArgs;
 
-void AppendDeltaReflectionPath(uint pathIndex)
+uint DeltaReflectionPayloadOffset(uint slot)
+{
+    return (uint)_Width * (uint)_Height * 4u + slot * 36u;
+}
+
+void AppendDeltaReflectionPath(uint pathIndex, RayPayload payload)
 {
     uint slot;
     InterlockedAdd(_DeltaReflectionArgs[0], 1u, slot);
-    _DeltaReflectionPathIndices[slot] = pathIndex;
+    _DeltaReflectionPrimaryHits.Store(slot * 4u, pathIndex);
+    uint offset = DeltaReflectionPayloadOffset(slot);
+    _DeltaReflectionPrimaryHits.Store4(offset, uint4(payload.g0, payload.g1, payload.g2, payload.g3));
+    _DeltaReflectionPrimaryHits.Store4(offset + 16u, uint4(payload.g4, payload.g5, payload.g6, payload.g7));
+    _DeltaReflectionPrimaryHits.Store(offset + 32u, payload.g8);
 }
 
 #define LUCENT_PATH_HAS_DXR_FINALIZE 1
@@ -337,7 +346,10 @@ void DxrStorePrimaryReflectionGuide(uint2 pixel, Ray guideRay, SurfaceData guide
     uint historyVersion = 0u;
     _ReflectionHitDistance[pixel] = max(reflectionHit.t, 1e-4);
     uint previousPositionValid = GetSurfaceHitPreviousPositionValid(reflectionSurfaceHit) ? 1u : 0u;
-    StoreSecondaryGuideEvent(pixel, PATH_SIGNAL_REFLECTION, reflectionRay, reflectionHit.t, reflectionSurface, stableId, historyVersion, GetSurfaceHitFlags(reflectionSurfaceHit), reflectionSurfaceHit.prevPosition, previousPositionValid, guideState, 0u);
+    uint lightReceiver = SurfaceHasTransmissionSignal(guideSurface) && SurfaceSpecularEffectivelySmooth(guideSurface)
+        ? PackReflectionLightReceiver(reflectionSurface, reflectionSurfaceHit.prevPosition, previousPositionValid)
+        : 0u;
+    StoreSecondaryGuideEvent(pixel, PATH_SIGNAL_REFLECTION, reflectionRay, reflectionHit.t, reflectionSurface, stableId, historyVersion, GetSurfaceHitFlags(reflectionSurfaceHit), reflectionSurfaceHit.prevPosition, previousPositionValid, guideState, 0u, lightReceiver);
 }
 
 void DxrApplyPrimaryReflectionSkySplit(uint2 pixel, Ray ray, SurfaceData surface, inout PathState state)
@@ -547,7 +559,7 @@ void DxrResolvePath(uint2 pixelIndex, uint pathIndex, inout PathState state, Ray
 
         if ((shadeThisFrame || HasPrimarySkyReflectionGuide(pixelIndex)) && IsDeltaDielectricPlaneSplit(surface))
         {
-            AppendDeltaReflectionPath(pathIndex);
+            AppendDeltaReflectionPath(pathIndex, payload);
         }
     }
 
@@ -593,7 +605,7 @@ void DxrResolveRearReflectionExit(uint2 pixel, uint pathIndex, SurfaceData surfa
         _ReflectionHitDistance[pixel] = pathDistance;
         StoreSecondaryGuideEvent(pixel, PATH_SIGNAL_REFLECTION, skyRay, pathDistance, receiver, receiverHit.instanceId,
             0u, GetSurfaceHitFlags(receiverHit) | LUCENT_PATH_SECONDARY_GUIDE_FLAG_PRIMARY_SKY, receiverHit.prevPosition, GetSurfaceHitPreviousPositionValid(receiverHit) ? 1u : 0u,
-            state, LUCENT_PATH_SECONDARY_GUIDE_RESERVED_REAR_REFLECTION);
+            state, LUCENT_PATH_SECONDARY_GUIDE_RESERVED_REAR_REFLECTION, 0u);
         return;
     }
 
@@ -644,10 +656,9 @@ void DxrTraceAndResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState 
         SetPathActive(state, false);
 }
 
-void StartDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, inout PathState state)
+void StartDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPayload payload, inout PathState state)
 {
     Ray ray = GetPathRay(state);
-    RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
     SetPathActive(state, false);
     if (GetRayPayloadHit(payload) == 0u)
     {
@@ -700,10 +711,9 @@ void TraceSecondDeltaVertex(uint pathIndex, inout PathState state)
     _PathDistances[pathIndex] = _PathDistances[pathIndex] + hit.t;
 }
 
-void StartSecondDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, inout PathState state)
+void StartSecondDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPayload payload, inout PathState state)
 {
     Ray ray = GetPathRay(state);
-    RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
     SetPathActive(state, false);
     if (GetRayPayloadHit(payload) == 0u)
     {
@@ -769,9 +779,16 @@ void RayGenPrimarySample()
 
     if (_WritePrimaryGuides != 0)
     {
-        Ray guideRay = GenerateGuideCameraRay(pixelIndex);
-        RayPayload guidePayload = TraceScene(guideRay.origin, guideRay.direction, _SurfaceBias, max(guideRay.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
-        DxrWritePrimaryGuides(pixelIndex, guideRay, guidePayload);
+        if (_UseFrameCameraJitter != 0 && (_IsOrthographic != 0 || _CameraApertureRadius <= 0.0 || _CameraFocusDistance <= 0.0))
+        {
+            DxrWritePrimaryGuides(pixelIndex, ray, payload);
+        }
+        else
+        {
+            Ray guideRay = GenerateGuideCameraRay(pixelIndex);
+            RayPayload guidePayload = TraceScene(guideRay.origin, guideRay.direction, _SurfaceBias, max(guideRay.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
+            DxrWritePrimaryGuides(pixelIndex, guideRay, guidePayload);
+        }
     }
 
     if (shadeThisFrame)
@@ -792,25 +809,47 @@ void RayGenPrimarySample()
     StorePathState(pathIndex, state);
 }
 
+RayPayload LoadDeltaReflectionPrimaryHit(uint slot)
+{
+    uint offset = DeltaReflectionPayloadOffset(slot);
+    uint4 lo = _DeltaReflectionPrimaryHits.Load4(offset);
+    uint4 hi = _DeltaReflectionPrimaryHits.Load4(offset + 16u);
+    RayPayload payload;
+    payload.g0 = lo.x;
+    payload.g1 = lo.y;
+    payload.g2 = lo.z;
+    payload.g3 = lo.w;
+    payload.g4 = hi.x;
+    payload.g5 = hi.y;
+    payload.g6 = hi.z;
+    payload.g7 = hi.w;
+    payload.g8 = _DeltaReflectionPrimaryHits.Load(offset + 32u);
+    return payload;
+}
+
 [shader("raygeneration")]
 void RayGenDeltaReflectionPlane()
 {
-    uint pathIndex = _DeltaReflectionPathIndices[DispatchRaysIndex().x];
+    uint slot = DispatchRaysIndex().x;
+    uint pathIndex = _DeltaReflectionPrimaryHits.Load(slot * 4u);
     uint2 pixelIndex = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
 
     PathState state = DxrCreateInitialPathState(pixelIndex, pathIndex);
-    StartDeltaReflectionPlanePath(pixelIndex, pathIndex, state);
+    RayPayload payload = LoadDeltaReflectionPrimaryHit(slot);
+    StartDeltaReflectionPlanePath(pixelIndex, pathIndex, payload, state);
     StorePathState(pathIndex, state);
 }
 
 [shader("raygeneration")]
 void RayGenSecondDeltaReflectionPlane()
 {
-    uint pathIndex = _DeltaReflectionPathIndices[DispatchRaysIndex().x];
+    uint slot = DispatchRaysIndex().x;
+    uint pathIndex = _DeltaReflectionPrimaryHits.Load(slot * 4u);
     uint2 pixelIndex = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
 
     PathState state = DxrCreateInitialPathState(pixelIndex, pathIndex);
-    StartSecondDeltaReflectionPlanePath(pixelIndex, pathIndex, state);
+    RayPayload payload = LoadDeltaReflectionPrimaryHit(slot);
+    StartSecondDeltaReflectionPlanePath(pixelIndex, pathIndex, payload, state);
     StorePathState(pathIndex, state);
 }
 

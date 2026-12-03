@@ -108,79 +108,14 @@ namespace LucentPath.EditorUi.RendererSettings
             Editor.RegisterUiToolkitRefresh(refresh);
         }
 
-        protected void AddVisualizationElement(VisualElement parent, Action draw)
-        {
-            Editor.AddVisualizationElement(parent, draw);
-        }
-
-        protected void AddBounceDistanceVisualizationElement(VisualElement parent)
-        {
-            Editor.AddBounceDistanceVisualizationElement(parent);
-        }
-
-        protected void AddSamplesPerPixelVisualizationElement(VisualElement parent)
-        {
-            Editor.AddSamplesPerPixelVisualizationElement(parent);
-        }
-
-        protected void AddBounceCountVisualizationElement(VisualElement parent)
-        {
-            Editor.AddBounceCountVisualizationElement(parent);
-        }
-
-        protected void AddLightingVisualizationElement(VisualElement parent)
-        {
-            Editor.AddLightingVisualizationElement(parent);
-        }
-
-        protected void AddTemporalHistoryVisualizationElement(VisualElement parent)
-        {
-            Editor.AddTemporalHistoryVisualizationElement(parent);
-        }
-
-        protected void AddAtrousVisualizationElement(VisualElement parent)
-        {
-            Editor.AddAtrousVisualizationElement(parent);
-        }
-
-        protected void InvalidateLightingPreviewLights()
-        {
-            Editor.InvalidateLightingPreviewLights();
-        }
-
-        protected void RepaintAtrousVisualization()
-        {
-            Editor.RepaintAtrousVisualization();
-        }
-
         protected void ClampBounceDistanceToCameraLimit()
         {
             Editor.ClampBounceDistanceToCameraLimit();
         }
 
-        protected void InvalidateSampleVisualization()
-        {
-            Editor.InvalidateSampleVisualization();
-        }
-
         protected float GetGameCameraFarDistance(float fallback)
         {
             return Editor.GetGameCameraFarDistance(fallback);
-        }
-
-        protected void DrawBiasVisualization(float bias)
-        {
-            Editor.DrawBiasVisualization(bias);
-        }
-
-        protected void DrawEnvironmentVisualization(Color top, Color bottom, float intensity, float exponent)
-        {
-            Editor.DrawEnvironmentVisualization(top, bottom, intensity, exponent);
-        }
-
-        protected void DrawSceneUpdateVisualization(int rendererFrames, int lightFrames, bool skinnedOffscreen)
-        {
-            Editor.DrawSceneUpdateVisualization(rendererFrames, lightFrames, skinnedOffscreen);
         }
 
         protected static bool IsDlssRuntimeActive(DlssSettings settings)

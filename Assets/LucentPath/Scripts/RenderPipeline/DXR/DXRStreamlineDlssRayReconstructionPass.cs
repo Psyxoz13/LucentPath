@@ -10,6 +10,9 @@ namespace LucentPath.Rendering
         private readonly DXRPipelineResources _resources;
 
         private string _lastWarning;
+        private bool _hasIssuedEvaluate;
+        private bool _needsRecoveryFence;
+        private GraphicsFence? _recoveryFence;
         private bool _isReportedEvaluateSuccess;
 
         public DXRStreamlineDlssRayReconstructionPass(DXRPipelineResources resources)
@@ -17,7 +20,38 @@ namespace LucentPath.Rendering
             _resources = resources;
         }
 
-        public bool ShouldRun(Camera camera, DlssRenderPlan dlssPlan)
+        public bool TryResolveRenderPlan(Camera camera, int outputWidth, int outputHeight, bool isDebugViewActive, out DlssRenderPlan plan)
+        {
+            plan = default;
+            var dlss = _resources.Asset.DlssSettings;
+            if (_resources.Asset.StreamlineSettings?.IsRuntimeActive != true || dlss == null ||
+                outputWidth < dlss.MinimumOutputWidth || outputHeight < dlss.MinimumOutputHeight)
+                return false;
+
+            if (!IsAvailable(camera, isDebugViewActive))
+                return false;
+
+            dlss.Validate();
+            int inputWidth = outputWidth;
+            int inputHeight = outputHeight;
+            var quality = dlss.IsRuntimeActive ? dlss.Quality : DlssUpscaleMode.Quality;
+            if (quality != DlssUpscaleMode.DLAA && (!dlss.IsNvidiaOptimalSettingsPreferred ||
+                !LucentPathStreamlineNative.TryGetRayReconstructionOptimalSize((int)quality, outputWidth, outputHeight, out inputWidth, out inputHeight)))
+            {
+                inputWidth = Mathf.CeilToInt(outputWidth * dlss.FallbackRenderScale);
+                inputHeight = Mathf.CeilToInt(outputHeight * dlss.FallbackRenderScale);
+            }
+
+            var settings = _resources.Asset.StreamlineSettings;
+            int hash = System.HashCode.Combine(dlss.GetRuntimeConfigurationHash(), settings.DlaaPreset, settings.QualityPreset,
+                settings.BalancedPreset, settings.PerformancePreset, settings.UltraPerformancePreset,
+                settings.PreExposure, settings.ExposureScale);
+            plan = new DlssRenderPlan(true, Mathf.Clamp(inputWidth, 1, outputWidth), Mathf.Clamp(inputHeight, 1, outputHeight),
+                outputWidth, outputHeight, quality, hash);
+            return true;
+        }
+
+        private bool IsAvailable(Camera camera, bool isDebugViewActive)
         {
             var settings = _resources.Asset.StreamlineSettings;
 
@@ -28,22 +62,59 @@ namespace LucentPath.Rendering
 
             settings.Validate();
 
-            if (dlssPlan.IsIntegration == false)
-            {
-                WarnOnce("DLSS-RR requires an active DLSS quality mode because Streamline RR uses the DLSS render/output resolution plan.");
-
-                return false;
-            }
-
-            if (camera.cameraType != CameraType.Game && settings.IsSceneViewAllowed == false)
+            if (camera.cameraType != CameraType.Game && !settings.IsSceneViewAllowed)
             {
                 return false;
             }
 
             if (_resources.Asset.DlssSettings != null &&
                 _resources.Asset.DlssSettings.IsDisableWhenDebugViewIsEnabled &&
-                _resources.Asset.PathTracingSettings.IsDebugVisualizationAvailable)
+                isDebugViewActive)
             {
+                return false;
+            }
+
+            if (_resources.PrepareRayReconstruction.Compute == null || SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D12)
+                return false;
+
+            string fallbackProjectId = _resources.Asset.DlssSettings != null ? _resources.Asset.DlssSettings.ProjectId : string.Empty;
+
+            if (LucentPathStreamlineNative.TryInitialize(settings, fallbackProjectId, out string initError) == false)
+            {
+                WarnUnavailable(initError);
+
+                return false;
+            }
+
+            int lastStatus = LucentPathStreamlineNative.GetLastEvaluateStatus(out string evaluateError);
+
+            if (lastStatus < 0)
+            {
+                if (!_hasIssuedEvaluate)
+                {
+                    // This is a result from the previous renderer or managed domain.
+                    _needsRecoveryFence = SystemInfo.supportsGraphicsFence;
+                }
+                else if (!_recoveryFence.HasValue || _recoveryFence.Value.passed)
+                {
+                    WarnOnce($"Previous DLSS-RR evaluate failed: {evaluateError}");
+
+                    return false;
+                }
+            }
+
+            if (lastStatus > 0 && _hasIssuedEvaluate && !_isReportedEvaluateSuccess)
+            {
+                _recoveryFence = null;
+                _isReportedEvaluateSuccess = true;
+
+                Debug.Log("LucentPath Streamline DLSS-RR: native evaluate completed successfully.");
+            }
+
+            if (LucentPathStreamlineNative.IsDlssRayReconstructionSupported(out string supportError) == false)
+            {
+                WarnUnavailable(supportError);
+
                 return false;
             }
 
@@ -56,56 +127,15 @@ namespace LucentPath.Rendering
             CameraState state,
             DlssRenderPlan dlssPlan,
             Matrix4x4 nonJitteredGpuProjection,
-            Matrix4x4 nonJitteredViewProjection,
             Matrix4x4 inverseNonJitteredViewProjection,
             Vector2 jitterPixels,
             bool resetHistory)
         {
-            var settings = _resources.Asset.StreamlineSettings;
-
-            if (settings == null)
-            {
-                return false;
-            }
-
-            string fallbackProjectId = _resources.Asset.DlssSettings != null ? _resources.Asset.DlssSettings.ProjectId : string.Empty;
-
-            if (LucentPathStreamlineNative.TryInitialize(settings, fallbackProjectId, out string initError) == false)
-            {
-                WarnOnce($"Streamline initialization failed: {initError}");
-
-                return false;
-            }
-
-            int lastStatus = LucentPathStreamlineNative.GetLastEvaluateStatus(out string evaluateError);
-
-            if (lastStatus < 0)
-            {
-                WarnOnce($"Previous DLSS-RR evaluate failed: {evaluateError}");
-
-                return false;
-            }
-
-            if (lastStatus > 0 && _isReportedEvaluateSuccess == false)
-            {
-                _isReportedEvaluateSuccess = true;
-
-                Debug.Log("LucentPath Streamline DLSS-RR: native evaluate completed successfully.");
-            }
-
-            if (LucentPathStreamlineNative.IsDlssRayReconstructionSupported(out string supportError) == false)
-            {
-                WarnOnce($"DLSS-RR is unavailable: {supportError}");
-
-                return false;
-            }
-
             if (TryBuildDesc(
                 camera,
                 state,
                 dlssPlan,
                 nonJitteredGpuProjection,
-                nonJitteredViewProjection,
                 inverseNonJitteredViewProjection,
                 jitterPixels,
                 resetHistory,
@@ -117,16 +147,31 @@ namespace LucentPath.Rendering
                 return false;
             }
 
-            desc.ApplySettings(settings);
+            desc.ApplySettings(_resources.Asset.StreamlineSettings);
 
             if (LucentPathStreamlineNative.IssueEvaluateDlssRayReconstructionEvent(cmd, ref desc, out error))
             {
+                _hasIssuedEvaluate = true;
+                if (_needsRecoveryFence)
+                {
+                    _recoveryFence = cmd.CreateAsyncGraphicsFence();
+                    _needsRecoveryFence = false;
+                }
                 return true;
             }
 
             WarnOnce($"Failed to issue DLSS-RR render event: {error}");
 
             return false;
+        }
+
+        private void WarnUnavailable(string error)
+        {
+            string message = $"DLSS-RR is unavailable: {error}";
+            if (DlssBackend.IsInitialized)
+                message += " Unity DLSS Super Resolution was already initialized. Restart Unity with Streamline and DLSS Ray Reconstruction enabled.";
+
+            WarnOnce(message);
         }
 
         public void WarnOnce(string message)
@@ -149,7 +194,6 @@ namespace LucentPath.Rendering
             CameraState state,
             DlssRenderPlan dlssPlan,
             Matrix4x4 nonJitteredGpuProjection,
-            Matrix4x4 nonJitteredViewProjection,
             Matrix4x4 inverseNonJitteredViewProjection,
             Vector2 jitterPixels,
             bool resetHistory,
@@ -159,7 +203,7 @@ namespace LucentPath.Rendering
             desc = default;
 
             if (state.Result == null || state.DlssOutput == null || state.PreparedDepth == null || state.PreparedMotionVectors == null ||
-                state.PrimaryDiffuseAlbedo == null || state.PrimarySpecularF0 == null || state.SurfaceSignal.Guide0 == null || state.PrimaryRoughness == null)
+                state.PrimaryDiffuseAlbedo == null || state.FilterPing == null || state.FilterPong == null)
             {
                 error = "DLSS-RR resources are incomplete. Required: color input/output, prepared depth/motion, diffuse/specular albedo, normals and roughness.";
 
@@ -171,14 +215,13 @@ namespace LucentPath.Rendering
             var depth = GetNativeTexturePtr(state.PreparedDepth.rt);
             var motion = GetNativeTexturePtr(state.PreparedMotionVectors.rt);
             var diffuseAlbedo = GetNativeTexturePtr(state.PrimaryDiffuseAlbedo.rt);
-            var specularAlbedo = GetNativeTexturePtr(state.PrimarySpecularF0.rt);
-            var normals = GetNativeTexturePtr(state.SurfaceSignal.Guide0.rt);
-            var roughness = GetNativeTexturePtr(state.PrimaryRoughness.rt);
+            var specularAlbedo = GetNativeTexturePtr(state.FilterPing.rt);
+            var normalRoughness = GetNativeTexturePtr(state.FilterPong.rt);
             var specularHitDistance = state.ReflectionHitDistance != null ? GetNativeTexturePtr(state.ReflectionHitDistance.rt) : System.IntPtr.Zero;
 
             if (colorInput == System.IntPtr.Zero || colorOutput == System.IntPtr.Zero || depth == System.IntPtr.Zero ||
                 motion == System.IntPtr.Zero || diffuseAlbedo == System.IntPtr.Zero || specularAlbedo == System.IntPtr.Zero ||
-                normals == System.IntPtr.Zero || roughness == System.IntPtr.Zero)
+                normalRoughness == System.IntPtr.Zero)
             {
                 error = "DLSS-RR failed to resolve one or more native D3D12 texture pointers.";
 
@@ -193,8 +236,8 @@ namespace LucentPath.Rendering
 
             desc = new LucentPathStreamlineNative.EvaluateDesc
             {
-                FrameIndex = _resources.FrameIndex,
-                ViewportId = state.ViewportId,
+                FrameIndex = LucentPathStreamlineNative.GetNextFrameIndex(),
+                ViewportId = LucentPathStreamlineNative.GetViewportId(camera),
                 InputWidth = dlssPlan.InputWidth,
                 InputHeight = dlssPlan.InputHeight,
                 OutputWidth = dlssPlan.OutputWidth,
@@ -229,9 +272,7 @@ namespace LucentPath.Rendering
                 MotionVectors = motion,
                 DiffuseAlbedo = diffuseAlbedo,
                 SpecularAlbedo = specularAlbedo,
-                Normals = normals,
-                Roughness = roughness,
-                NormalRoughness = System.IntPtr.Zero,
+                NormalRoughness = normalRoughness,
                 SpecularMotionVectors = System.IntPtr.Zero,
                 SpecularHitDistance = specularHitDistance,
                 CameraViewToClip = LucentPathStreamlineNative.Matrix4x4Native.From(nonJitteredGpuProjection),

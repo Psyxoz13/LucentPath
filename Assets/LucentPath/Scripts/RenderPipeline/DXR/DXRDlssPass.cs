@@ -1,4 +1,6 @@
+using LucentPath.Streamline;
 using LucentPath.Upscale.DLSS;
+using UnityEngine.Rendering;
 using UnityEngine;
 
 namespace LucentPath.Rendering
@@ -12,7 +14,7 @@ namespace LucentPath.Rendering
             _context = context;
         }
 
-        public DlssRenderPlan ResolveRenderPlan(Camera camera, int outputWidth, int outputHeight)
+        public DlssRenderPlan ResolveRenderPlan(Camera camera, int outputWidth, int outputHeight, bool isDebugViewActive)
         {
             var settings = _context.Asset.DlssSettings;
 
@@ -37,7 +39,7 @@ namespace LucentPath.Rendering
                 return DlssRenderPlan.Native(outputWidth, outputHeight);
             }
 
-            if (settings.IsDisableWhenDebugViewIsEnabled && _context.Asset.PathTracingSettings.IsDebugVisualizationAvailable)
+            if (settings.IsDisableWhenDebugViewIsEnabled && isDebugViewActive)
             {
                 return DlssRenderPlan.Native(outputWidth, outputHeight);
             }
@@ -51,6 +53,9 @@ namespace LucentPath.Rendering
             {
                 return DlssRenderPlan.Native(outputWidth, outputHeight);
             }
+
+            if (DlssBackend.IsCompiled && !DlssBackend.IsInitialized && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12)
+                LucentPathStreamlineNative.PrepareSharedNgx(_context.Asset.StreamlineSettings, settings.ProjectId);
 
             if (DlssBackend.TryInitialize(settings, out string initError) == false)
             {

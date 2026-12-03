@@ -12,6 +12,9 @@ namespace LucentPath.EditorUi.RendererSettings
                 "Enables DLSS, selects the quality preset, and defines how the pipeline falls back when DLSS is unavailable.")
         { }
 
+        public override bool ShouldDraw(RendererSettingsEditorContext context) =>
+            Asset?.DlssSettings?.IsRuntimeActive == true && Asset.StreamlineSettings?.IsRuntimeActive != true;
+
         public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
         {
             var settings = Asset?.DlssSettings;
@@ -20,9 +23,6 @@ namespace LucentPath.EditorUi.RendererSettings
             {
                 return;
             }
-
-            AddEnumField(parent, "Quality", () => settings.Quality, value => settings.Quality = value,
-                "DLSS quality mode used when the runtime is active. Off skips the DLSS render pass but keeps the integration enabled.");
 
             RegisterConditionalElement(
                 AddToggleField(parent, "Allow Scene View", () => settings.IsSceneViewAllowed, value => settings.IsSceneViewAllowed = value,

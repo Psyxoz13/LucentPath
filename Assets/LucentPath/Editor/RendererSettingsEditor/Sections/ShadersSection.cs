@@ -1,4 +1,5 @@
 using LucentPath.EditorUi.Core;
+using UnityEngine.UIElements;
 
 namespace LucentPath.EditorUi.RendererSettings
 {
@@ -6,14 +7,38 @@ namespace LucentPath.EditorUi.RendererSettings
     {
         public ShadersSection(LucentPathRendererSettingsEditor editor)
             : base(
-                "Shaders",
-                "Required compute and composite shader references. If one is missing, the pipeline cannot render correctly.",
+                "Resources",
+                "GPU limits, shader references and native runtime configuration.",
                 () => editor.IsShadersSectionExpanded,
                 editor.SetShadersSectionVisibility,
                 new EditorCardBase<RendererSettingsEditorContext>[]
                 {
-                    new PipelineShadersCard(editor)
+                    new ResourceLimitsCard(editor),
+                    new PipelineShadersCard(editor),
+                    new StreamlineLibraryCard(editor)
                 })
         { }
+    }
+
+    internal sealed class ResourceLimitsCard : RendererSettingsEditorCardBase
+    {
+        public ResourceLimitsCard(LucentPathRendererSettingsEditor editor)
+            : base(editor, "GPU Limits", "Capacity of scene data and guiding buffers.")
+        {
+        }
+
+        public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
+        {
+            var path = Asset.PathTracingSettings;
+            var guiding = Asset.RadianceCacheSettings;
+            AddIntSliderField(parent, "Max Lights", () => path.MaxLights, value => path.MaxLights = value, 1, 128,
+                "Upper limit for lights uploaded to the path tracer.");
+            AddMinIntField(parent, "Max Instance Count", () => path.MaxInstanceCount, value => path.MaxInstanceCount = value, 1,
+                "Capacity of the per-instance GPU material cache.");
+            if (guiding != null)
+                AddIntSliderField(parent, "Guiding Slot Count Exponent", () => guiding.SlotCountExponent,
+                    value => guiding.SlotCountExponent = value, 16, 23,
+                    "Log2 of the guiding cache capacity. Changing it reallocates the field.");
+        }
     }
 }

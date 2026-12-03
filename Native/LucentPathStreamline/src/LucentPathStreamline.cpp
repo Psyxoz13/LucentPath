@@ -130,6 +130,7 @@ namespace
         {
         case static_cast<int32_t>(sl::DLSSDPreset::ePresetD): return sl::DLSSDPreset::ePresetD;
         case static_cast<int32_t>(sl::DLSSDPreset::ePresetE): return sl::DLSSDPreset::ePresetE;
+        case static_cast<int32_t>(sl::DLSSDPreset::ePresetF): return sl::DLSSDPreset::ePresetF;
         case static_cast<int32_t>(sl::DLSSDPreset::eDefault):
         default: return sl::DLSSDPreset::eDefault;
         }
@@ -322,30 +323,34 @@ namespace
 
         sl::Extent inputExtent{ 0u, 0u, static_cast<uint32_t>(desc.inputWidth), static_cast<uint32_t>(desc.inputHeight) };
         sl::Extent outputExtent{ 0u, 0u, static_cast<uint32_t>(desc.outputWidth), static_cast<uint32_t>(desc.outputHeight) };
-        constexpr uint32_t state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        constexpr auto inputState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        constexpr auto outputState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
         std::vector<sl::Resource> resources;
         resources.reserve(9);
         std::vector<sl::ResourceTag> tags;
         tags.reserve(9);
 
-        AddTag(resources, tags, desc.colorInput, sl::kBufferTypeScalingInputColor, inputExtent, state);
-        AddTag(resources, tags, desc.colorOutput, sl::kBufferTypeScalingOutputColor, outputExtent, state);
-        AddTag(resources, tags, desc.depth, sl::kBufferTypeDepth, inputExtent, state);
-        AddTag(resources, tags, desc.motionVectors, sl::kBufferTypeMotionVectors, inputExtent, state);
-        AddTag(resources, tags, desc.diffuseAlbedo, sl::kBufferTypeAlbedo, inputExtent, state);
-        AddTag(resources, tags, desc.specularAlbedo, sl::kBufferTypeSpecularAlbedo, inputExtent, state);
+        AddTag(resources, tags, desc.colorInput, sl::kBufferTypeScalingInputColor, inputExtent, inputState);
+        AddTag(resources, tags, desc.colorOutput, sl::kBufferTypeScalingOutputColor, outputExtent, outputState);
+        AddTag(resources, tags, desc.depth, sl::kBufferTypeDepth, inputExtent, inputState);
+        AddTag(resources, tags, desc.motionVectors, sl::kBufferTypeMotionVectors, inputExtent, inputState);
+        AddTag(resources, tags, desc.diffuseAlbedo, sl::kBufferTypeAlbedo, inputExtent, inputState);
+        AddTag(resources, tags, desc.specularAlbedo, sl::kBufferTypeSpecularAlbedo, inputExtent, inputState);
         if (hasPackedNormalRoughness)
         {
-            AddTag(resources, tags, desc.normalRoughness, sl::kBufferTypeNormalRoughness, inputExtent, state);
+            AddTag(resources, tags, desc.normalRoughness, sl::kBufferTypeNormalRoughness, inputExtent, inputState);
         }
         else
         {
-            AddTag(resources, tags, desc.normals, sl::kBufferTypeNormals, inputExtent, state);
-            AddTag(resources, tags, desc.roughness, sl::kBufferTypeRoughness, inputExtent, state);
+            AddTag(resources, tags, desc.normals, sl::kBufferTypeNormals, inputExtent, inputState);
+            AddTag(resources, tags, desc.roughness, sl::kBufferTypeRoughness, inputExtent, inputState);
         }
-        AddTag(resources, tags, desc.specularMotionVectors, sl::kBufferTypeSpecularMotionVectors, inputExtent, state);
-        AddTag(resources, tags, desc.specularHitDistance, sl::kBufferTypeSpecularHitDistance, inputExtent, state);
+        AddTag(resources, tags, desc.specularMotionVectors, sl::kBufferTypeSpecularMotionVectors, inputExtent, inputState);
+        AddTag(resources, tags, desc.specularHitDistance, sl::kBufferTypeSpecularHitDistance, inputExtent, inputState);
+
+        for (const auto& resource : resources)
+            g_d3d12->RequestResourceState(static_cast<ID3D12Resource*>(resource.native), static_cast<D3D12_RESOURCE_STATES>(resource.state));
 
         result = slSetTagForFrame(*frameToken, viewport, tags.data(), static_cast<uint32_t>(tags.size()), recordingState.commandList);
         if (result != sl::Result::eOk)
@@ -356,6 +361,7 @@ namespace
 
         const sl::BaseStructure* inputs[] = { &viewport };
         result = slEvaluateFeature(sl::kFeatureDLSS_RR, *frameToken, inputs, 1, recordingState.commandList);
+        g_d3d12->NotifyResourceState(static_cast<ID3D12Resource*>(desc.colorOutput), outputState, true);
         if (result != sl::Result::eOk)
         {
             SetStreamlineError("slEvaluateFeature(kFeatureDLSS_RR)", result);
@@ -494,6 +500,25 @@ LP_STREAMLINE_API int LPStreamline_IsDlssRayReconstructionSupported()
     std::lock_guard<std::mutex> lock(g_mutex);
     g_lastError.clear();
     return RefreshDlssRrSupport() ? 1 : 0;
+}
+
+LP_STREAMLINE_API int LPStreamline_GetRayReconstructionOptimalSize(int32_t mode, int32_t outputWidth, int32_t outputHeight, int32_t* inputWidth, int32_t* inputHeight)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_dlssRrSupported || outputWidth <= 0 || outputHeight <= 0 || inputWidth == nullptr || inputHeight == nullptr)
+        return 0;
+
+    sl::DLSSDOptions options{};
+    options.mode = ToDlssMode(mode);
+    options.outputWidth = static_cast<uint32_t>(outputWidth);
+    options.outputHeight = static_cast<uint32_t>(outputHeight);
+    sl::DLSSDOptimalSettings optimal{};
+    if (slDLSSDGetOptimalSettings(options, optimal) != sl::Result::eOk || optimal.optimalRenderWidth == 0 || optimal.optimalRenderHeight == 0)
+        return 0;
+
+    *inputWidth = static_cast<int32_t>(optimal.optimalRenderWidth);
+    *inputHeight = static_cast<int32_t>(optimal.optimalRenderHeight);
+    return 1;
 }
 
 LP_STREAMLINE_API void* LPStreamline_CreateEvaluateRequest(const LucentPathStreamlineEvaluateDesc* desc)

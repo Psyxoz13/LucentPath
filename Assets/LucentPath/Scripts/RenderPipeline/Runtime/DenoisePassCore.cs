@@ -33,9 +33,9 @@ namespace LucentPath.Rendering
             int groupsX,
             int groupsY)
         {
-            var surfaceIterations = Mathf.Max(1, asset.ATrousSettings.SurfaceAtrousIterations);
-            var reflectionIterations = Mathf.Max(1, asset.ATrousSettings.ReflectionAtrousIterations);
-            var transmissionIterations = Mathf.Max(1, asset.ATrousSettings.TransmissionAtrousIterations);
+            var surfaceIterations = state.FrameSettings.SurfaceAtrousIterations;
+            var reflectionIterations = state.FrameSettings.ReflectionAtrousIterations;
+            var transmissionIterations = state.FrameSettings.TransmissionAtrousIterations;
 
             cmd.BeginSample(_surfaceDenoiseMarker);
 
