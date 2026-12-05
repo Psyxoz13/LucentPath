@@ -50,7 +50,6 @@ namespace LucentPath.EditorUi.RendererSettings
                     new DlssRuntimeCard(editor),
                     new DlssResolutionCard(editor),
                     new DlssMotionVectorsCard(editor),
-                    new DlssSharpeningCard(editor),
                 })
         { }
 

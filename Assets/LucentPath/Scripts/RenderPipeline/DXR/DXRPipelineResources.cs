@@ -48,7 +48,6 @@ namespace LucentPath.Rendering
         public Material CopyMaterial;
         public bool IsCopyMaterialOwned;
         public Material BloomMaterial;
-        public Material PostSharpenMaterial;
         public bool IsAgxLutWarningLogged;
         public bool IsAgxPresentationWarningLogged;
         public bool IsBloomProfileWarningLogged;

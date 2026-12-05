@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using Unity.Profiling;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 using UnityEngine.Profiling;
 using UnityEngine.Rendering;
 
@@ -16,7 +15,6 @@ namespace LucentPath.Rendering
         private static readonly CustomSampler _blitMarker = CustomSampler.Create("LucentPath.DXR.Blit", true);
         private static readonly CustomSampler _rayReconstructionMarker = CustomSampler.Create("LucentPath.DXR.DLSS.RayReconstruction", true);
         private static readonly CustomSampler _dlssSuperResolutionMarker = CustomSampler.Create("LucentPath.DXR.DLSS.SuperResolution", true);
-        private static readonly CustomSampler _postSharpenMarker = CustomSampler.Create("LucentPath.DXR.PostProcess.Sharpen", true);
         private const int SobolDimensionCount = 256;
         private const int SobolMatrixSize = 52;
         private static uint[] _sobolMatrices;
@@ -259,7 +257,6 @@ namespace LucentPath.Rendering
                         isTargetYFlipped,
                         dlssPlan,
                         state.IsLastPresentationUsedDlss,
-                        dlssSettings,
                         settings);
 
                     RecordCameraDiagnostics(camera, settings, state.IsLastRayReconstructionActive, state.IsLastPresentationUsedDlss, null);
@@ -474,7 +471,7 @@ namespace LucentPath.Rendering
                 }
             }
 
-            PresentCameraSource(cmd, camera, presentationSource, target, isTargetYFlipped, dlssPlan, dlssSucceeded, dlssSettings, settings);
+            PresentCameraSource(cmd, camera, presentationSource, target, isTargetYFlipped, dlssPlan, dlssSucceeded, settings);
             RecordCameraDiagnostics(camera, settings, streamlineRrSucceeded, dlssSucceeded, resetReason);
 
             state.LastViewProj = nonJitteredViewProj;
@@ -524,52 +521,12 @@ namespace LucentPath.Rendering
             bool isTargetYFlipped,
             DlssRenderPlan dlssPlan,
             bool dlssSucceeded,
-            DlssSettings dlssSettings,
             LucentCameraRenderSettings settings)
         {
             blitCmd.BeginSample(_blitMarker);
 
             RenderTargetIdentifier source = presentationSource.nameID;
-            bool releasePostSharpenOutput = false;
             bool releaseBloomOutput = false;
-
-            if (dlssSucceeded && dlssSettings != null && dlssSettings.IsSharpeningEnabled && _resources.PostSharpenMaterial != null)
-            {
-                float sharpness = dlssSettings.ResolveEffectiveSharpness(dlssPlan.OutputWidth, dlssPlan.OutputHeight);
-
-                if (sharpness > 0f)
-                {
-                    blitCmd.BeginSample(_postSharpenMarker);
-
-                    var sharpenDesc = new RenderTextureDescriptor(dlssPlan.OutputWidth, dlssPlan.OutputHeight, GraphicsFormat.R16G16B16A16_SFloat, 0)
-                    {
-                        msaaSamples = 1,
-                        depthBufferBits = 0,
-                        enableRandomWrite = false,
-                        sRGB = false,
-                        useMipMap = false,
-                        autoGenerateMips = false
-                    };
-
-                    blitCmd.GetTemporaryRT(PipelineShaderProperties.PostSharpenOutputProperty, sharpenDesc, FilterMode.Bilinear);
-                    blitCmd.SetGlobalTexture(PipelineShaderProperties.SourceTexProperty, presentationSource.nameID);
-                    blitCmd.SetGlobalFloat(PipelineShaderProperties.PostSharpenAmountProperty, sharpness);
-                    blitCmd.SetRenderTarget(PipelineShaderProperties.PostSharpenOutputProperty);
-                    blitCmd.SetViewport(new Rect(0f, 0f, dlssPlan.OutputWidth, dlssPlan.OutputHeight));
-
-                    Blitter.BlitTexture(
-                        blitCmd,
-                        presentationSource.nameID,
-                        PipelineShaderProperties.FullScreenBlitScaleBias,
-                        _resources.PostSharpenMaterial,
-                        PipelineShaderProperties.CompositeCopyPass);
-
-                    blitCmd.EndSample(_postSharpenMarker);
-
-                    source = PipelineShaderProperties.PostSharpenOutputProperty;
-                    releasePostSharpenOutput = true;
-                }
-            }
 
             if (_bloom.TryExecute(
                 blitCmd,
@@ -630,11 +587,6 @@ namespace LucentPath.Rendering
                 }
 
                 Blitter.BlitTexture(blitCmd, source, target, _resources.CopyMaterial, PipelineShaderProperties.CompositeCopyPass);
-            }
-
-            if (releasePostSharpenOutput)
-            {
-                blitCmd.ReleaseTemporaryRT(PipelineShaderProperties.PostSharpenOutputProperty);
             }
 
             if (releaseBloomOutput)
@@ -1056,13 +1008,6 @@ namespace LucentPath.Rendering
                 }
             }
 
-            var postSharpenShader = asset.PostSharpenShader != null ? asset.PostSharpenShader : Shader.Find("Hidden/LucentPath/PostSharpen");
-
-            if (postSharpenShader != null)
-            {
-                _resources.PostSharpenMaterial = CoreUtils.CreateEngineMaterial(postSharpenShader);
-            }
-
             if (asset.FxaaShader != null)
             {
                 _resources.FxaaMaterial = CoreUtils.CreateEngineMaterial(asset.FxaaShader);
@@ -1213,11 +1158,6 @@ namespace LucentPath.Rendering
             if (_resources.BloomMaterial != null)
             {
                 CoreUtils.Destroy(_resources.BloomMaterial);
-            }
-
-            if (_resources.PostSharpenMaterial != null)
-            {
-                CoreUtils.Destroy(_resources.PostSharpenMaterial);
             }
 
             if (_resources.SobolMatricesBuffer != null)

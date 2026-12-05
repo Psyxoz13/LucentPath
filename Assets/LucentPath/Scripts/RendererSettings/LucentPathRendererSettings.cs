@@ -26,7 +26,6 @@ namespace LucentPath.Rendering
         public Shader CompositeShader;
         public Shader FxaaShader;
         public Shader BloomShader;
-        public Shader PostSharpenShader;
 
         public DlssSettings DlssSettings = new();
         public StreamlineSettings StreamlineSettings = new();

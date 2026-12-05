@@ -66,9 +66,6 @@ namespace LucentPath.EditorUi.RendererSettings
 
             AddObjectField(parent, "Bloom Shader", () => asset.BloomShader, value => asset.BloomShader = value,
                 "Optional fullscreen shader that applies spectral PSF bloom after DLSS/native resolve and before tonemapping. Defaults to Hidden/LucentPath/Bloom.");
-
-            AddObjectField(parent, "Post Sharpen Shader", () => asset.PostSharpenShader, value => asset.PostSharpenShader = value,
-                "Optional fullscreen post-process shader used for sharpening after an upscaler has produced its output.");
         }
     }
 }

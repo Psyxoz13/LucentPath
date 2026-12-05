@@ -59,9 +59,6 @@ namespace LucentPath.Upscale.DLSS
         public bool IsDlaaMode => Quality == DlssUpscaleMode.DLAA;
         public bool IsNvidiaOptimalSettingsUsed => IsNvidiaOptimalSettingsPreferred && IsDlaaMode == false;
         public bool IsFallbackRenderScaleUsed => IsNvidiaOptimalSettingsPreferred == false && IsDlaaMode == false;
-        public bool IsNvidiaOptimalSharpnessAvailable => IsDlaaMode == false;
-        public bool IsNvidiaOptimalSharpnessUsed => IsSharpeningEnabled && IsNvidiaOptimalSharpnessPreferred && IsNvidiaOptimalSharpnessAvailable;
-        public bool IsManualSharpnessUsed => IsSharpeningEnabled && IsNvidiaOptimalSharpnessUsed == false;
 
         [Header("Runtime")]
 
@@ -115,12 +112,6 @@ namespace LucentPath.Upscale.DLSS
         public float MotionVectorScaleX = 1.0f;
         public float MotionVectorScaleY = 1.0f;
 
-        [Header("Sharpening")]
-        public bool IsSharpeningEnabled = true;
-
-        public bool IsNvidiaOptimalSharpnessPreferred;
-        [Range(.01f, 1.0f)] public float SharpnessOverride = .35f;
-
         [Header("DLSS runtime library")]
         [Tooltip("Optional NVIDIA NGX project id. Leave empty for local/dev integration.")]
         public string ProjectId = string.Empty;
@@ -145,30 +136,6 @@ namespace LucentPath.Upscale.DLSS
             InvertMotionVectorY = (uint)(InvertMotionVectorY != 0 ? 1u : 0);
             MotionVectorScaleX = Mathf.Abs(MotionVectorScaleX) < 1e-6f ? 1.0f : MotionVectorScaleX;
             MotionVectorScaleY = Mathf.Abs(MotionVectorScaleY) < 1e-6f ? 1.0f : MotionVectorScaleY;
-
-            if (SharpnessOverride < .01f)
-            {
-                SharpnessOverride = .35f;
-            }
-
-            SharpnessOverride = Mathf.Clamp(SharpnessOverride, .01f, 1.0f);
-        }
-
-        public float ResolveEffectiveSharpness(int outputWidth, int outputHeight)
-        {
-            if (IsSharpeningEnabled == false)
-            {
-                return 0f;
-            }
-
-            if (IsNvidiaOptimalSharpnessUsed &&
-                DlssBackend.TryGetOptimalSettings(outputWidth, outputHeight, Quality, out DlssOptimalSettings optimal) &&
-                optimal.IsValid)
-            {
-                return Mathf.Clamp01(optimal.Sharpness);
-            }
-
-            return Mathf.Clamp(SharpnessOverride, .01f, 1.0f);
         }
 
         public int GetRuntimeConfigurationHash()
@@ -233,11 +200,10 @@ namespace LucentPath.Upscale.DLSS
         public readonly int MinHeight;
         public readonly int MaxWidth;
         public readonly int MaxHeight;
-        public readonly float Sharpness;
 
-        public static DlssOptimalSettings Invalid => new DlssOptimalSettings(false, 0, 0, 0, 0, 0, 0, 0f);
+        public static DlssOptimalSettings Invalid => new DlssOptimalSettings(false, 0, 0, 0, 0, 0, 0);
 
-        public DlssOptimalSettings(bool valid, int renderWidth, int renderHeight, int minWidth, int minHeight, int maxWidth, int maxHeight, float sharpness)
+        public DlssOptimalSettings(bool valid, int renderWidth, int renderHeight, int minWidth, int minHeight, int maxWidth, int maxHeight)
         {
             IsValid = valid;
             RenderWidth = renderWidth;
@@ -246,7 +212,6 @@ namespace LucentPath.Upscale.DLSS
             MinHeight = minHeight;
             MaxWidth = maxWidth;
             MaxHeight = maxHeight;
-            Sharpness = sharpness;
         }
     }
 
@@ -564,8 +529,7 @@ namespace LucentPath.Upscale.DLSS
                 Mathf.Max(1, (int)optimal.minWidth),
                 Mathf.Max(1, (int)optimal.minHeight),
                 Mathf.Max(1, (int)optimal.maxWidth),
-                Mathf.Max(1, (int)optimal.maxHeight),
-                optimal.sharpness);
+                Mathf.Max(1, (int)optimal.maxHeight));
 
             return true;
 #else

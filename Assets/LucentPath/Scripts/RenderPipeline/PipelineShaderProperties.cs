@@ -41,11 +41,8 @@ namespace LucentPath.Rendering
         public static readonly int LightsProperty = Shader.PropertyToID("_Lights");
         public static readonly int DistantLightIndicesProperty = Shader.PropertyToID("_DistantLightIndices");
         public static readonly int DistantLightCountProperty = Shader.PropertyToID("_DistantLightCount");
-        public static readonly int SourceTexProperty = Shader.PropertyToID("_SourceTex");
         public static readonly int SourceTexLowMipProperty = Shader.PropertyToID("_SourceTexLowMip");
         public static readonly int SourceTexLowMipTexelSizeProperty = Shader.PropertyToID("_SourceTexLowMip_TexelSize");
-        public static readonly int PostSharpenAmountProperty = Shader.PropertyToID("_PostSharpenAmount");
-        public static readonly int PostSharpenOutputProperty = Shader.PropertyToID("_MCPostSharpenOutput");
         public static readonly int BloomBandWeightProperty = Shader.PropertyToID("_BloomBandWeight");
         public static readonly int BloomOutputProperty = Shader.PropertyToID("_MCBloomOutput");
         public static readonly int AgxDefaultContrastLutProperty = Shader.PropertyToID("_AgxDefaultContrastLut");

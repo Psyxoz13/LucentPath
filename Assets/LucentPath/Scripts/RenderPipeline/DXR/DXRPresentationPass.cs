@@ -79,11 +79,6 @@ namespace LucentPath.Rendering
             {
                 CoreUtils.Destroy(_context.BloomMaterial);
             }
-
-            if (_context.PostSharpenMaterial != null)
-            {
-                CoreUtils.Destroy(_context.PostSharpenMaterial);
-            }
         }
     }
 }
