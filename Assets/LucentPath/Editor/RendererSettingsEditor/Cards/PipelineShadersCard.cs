@@ -61,6 +61,9 @@ namespace LucentPath.EditorUi.RendererSettings
             AddObjectField(parent, "Composite Shader", () => asset.CompositeShader, value => asset.CompositeShader = value,
                 "Fullscreen shader that presents the final path-traced result.");
 
+            AddObjectField(parent, "FXAA Shader", () => asset.FxaaShader, value => asset.FxaaShader = value,
+                "Optional fullscreen shader. Pass 0 reads _BlitTexture and _LucentFxaaSourceSize after tonemapping.");
+
             AddObjectField(parent, "Bloom Shader", () => asset.BloomShader, value => asset.BloomShader = value,
                 "Optional fullscreen shader that applies spectral PSF bloom after DLSS/native resolve and before tonemapping. Defaults to Hidden/LucentPath/Bloom.");
 

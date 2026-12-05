@@ -24,6 +24,7 @@ namespace LucentPath.Rendering
         public ComputeShader EnvBuildCdfCompute;
         public ComputeShader BsdfMultiScatterBakeCompute;
         public Shader CompositeShader;
+        public Shader FxaaShader;
         public Shader BloomShader;
         public Shader PostSharpenShader;
 

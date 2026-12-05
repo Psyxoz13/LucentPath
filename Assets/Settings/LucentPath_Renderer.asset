@@ -37,6 +37,7 @@ MonoBehaviour:
   EnvBuildCdfCompute: {fileID: 7200000, guid: 893d9843ff28d9a41a4b95cb9e8f1d1b, type: 3}
   BsdfMultiScatterBakeCompute: {fileID: 7200000, guid: 270118bf44a90af4baadd8d212cbb5d6, type: 3}
   CompositeShader: {fileID: 4800000, guid: d7fa379bcc777e5459726595420f6189, type: 3}
+  FxaaShader: {fileID: 4800000, guid: db4c1057661b423c9a1c952c77de53fd, type: 3}
   BloomShader: {fileID: 4800000, guid: 7d017dfa7245498cadf919d37062e3d6, type: 3}
   PostSharpenShader: {fileID: 0}
   DlssSettings:

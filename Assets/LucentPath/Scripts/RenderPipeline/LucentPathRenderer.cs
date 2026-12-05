@@ -596,7 +596,29 @@ namespace LucentPath.Rendering
                 blitCmd.SetGlobalInt(PipelineShaderProperties.TonemapModeProperty, (int)settings.TonemapMode);
                 blitCmd.SetGlobalInt(PipelineShaderProperties.AgxLookProperty, (int)settings.TonemapLook);
                 blitCmd.SetGlobalFloat(PipelineShaderProperties.PresentationFlipYProperty, isTargetYFlipped ? 1f : 0f);
-                Blitter.BlitTexture(blitCmd, source, target, _resources.CompositeMaterial, PipelineShaderProperties.CompositeTonemapPass);
+                bool useFxaa = !dlssSucceeded && camera.cameraType == CameraType.Game &&
+                    settings.DebugVisualization == LucentPathDebugVisualizationMode.None &&
+                    DXRPresentationPass.HasPass(_resources.FxaaMaterial, 0);
+                if (useFxaa)
+                {
+                    int width = dlssPlan.OutputWidth;
+                    int height = dlssPlan.OutputHeight;
+                    int fxaaInput = PipelineShaderProperties.FxaaInputProperty;
+                    var descriptor = new RenderTextureDescriptor(width, height,
+                        UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat, 0);
+                    blitCmd.GetTemporaryRT(fxaaInput, descriptor, FilterMode.Bilinear);
+                    Blitter.BlitTexture(blitCmd, source, new RenderTargetIdentifier(fxaaInput),
+                        _resources.CompositeMaterial, PipelineShaderProperties.CompositeTonemapPass);
+                    blitCmd.SetGlobalVector(PipelineShaderProperties.FxaaSourceSizeProperty,
+                        new Vector4(width, height, 1f / width, 1f / height));
+                    Blitter.BlitTexture(blitCmd, new RenderTargetIdentifier(fxaaInput), target,
+                        _resources.FxaaMaterial, 0);
+                    blitCmd.ReleaseTemporaryRT(fxaaInput);
+                }
+                else
+                {
+                    Blitter.BlitTexture(blitCmd, source, target, _resources.CompositeMaterial, PipelineShaderProperties.CompositeTonemapPass);
+                }
             }
             else
             {
@@ -1041,6 +1063,11 @@ namespace LucentPath.Rendering
                 _resources.PostSharpenMaterial = CoreUtils.CreateEngineMaterial(postSharpenShader);
             }
 
+            if (asset.FxaaShader != null)
+            {
+                _resources.FxaaMaterial = CoreUtils.CreateEngineMaterial(asset.FxaaShader);
+            }
+
             var bloomShader = asset.BloomShader != null ? asset.BloomShader : Shader.Find("Hidden/LucentPath/Bloom");
 
             if (bloomShader != null)
@@ -1176,6 +1203,11 @@ namespace LucentPath.Rendering
             if (_resources.IsCopyMaterialOwned && _resources.CopyMaterial != null)
             {
                 CoreUtils.Destroy(_resources.CopyMaterial);
+            }
+
+            if (_resources.FxaaMaterial != null)
+            {
+                CoreUtils.Destroy(_resources.FxaaMaterial);
             }
 
             if (_resources.BloomMaterial != null)

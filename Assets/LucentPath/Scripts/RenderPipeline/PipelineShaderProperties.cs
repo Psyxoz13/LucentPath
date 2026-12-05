@@ -325,6 +325,8 @@ namespace LucentPath.Rendering
         public const int SobolMatrixSize = 52;
         public const int CompositeCopyPass = 0;
         public const int CompositeScaleCopyPass = 1;
+        public static readonly int FxaaInputProperty = Shader.PropertyToID("_LucentFxaaInput");
+        public static readonly int FxaaSourceSizeProperty = Shader.PropertyToID("_LucentFxaaSourceSize");
         public const int CompositeTonemapPass = 2;
     }
 }

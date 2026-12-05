@@ -44,6 +44,7 @@ namespace LucentPath.Rendering
         public RayTracingShader PathTracingRayGenShader;
 
         public Material CompositeMaterial;
+        public Material FxaaMaterial;
         public Material CopyMaterial;
         public bool IsCopyMaterialOwned;
         public Material BloomMaterial;
