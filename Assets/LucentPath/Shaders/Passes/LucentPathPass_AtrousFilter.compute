@@ -127,23 +127,23 @@ float AtrousTransmissionGuideWeight(
         exp(-alphaDelta * 16.0);
 }
 
-float LoadDenoiserVariance(float4 moments, float4 youngHistorySignal)
+float LoadDenoiserVariance(float4 moments, float4 historyRepairSignal)
 {
-    // YoungHistorySignal.w is prepared during temporal accumulation and already contains
+    // HistoryRepairSignal.w is prepared during temporal accumulation and already contains
     // the variance budget that the history-fix and A-trous passes should consume.
-    return max(youngHistorySignal.w, max(moments.w, 0.0));
+    return max(historyRepairSignal.w, max(moments.w, 0.0));
 }
 
-float ComputeYoungAtrousStrength(float4 youngHistorySignal)
+float ComputeHistoryRepairStrength(float4 historyRepairSignal)
 {
-    return saturate(max(youngHistorySignal.x, youngHistorySignal.z));
+    return saturate(historyRepairSignal.x);
 }
 
-float ComputeYoungAtrousRadiusScale(float4 youngHistorySignal)
+float ComputeHistoryRepairRadiusScale(float4 historyRepairSignal)
 {
-    float youngStrength = ComputeYoungAtrousStrength(youngHistorySignal);
-    float youngRadius = max(youngHistorySignal.y, 1.0);
-    return lerp(1.0, youngRadius, youngStrength);
+    float repairStrength = ComputeHistoryRepairStrength(historyRepairSignal);
+    float repairRadius = max(historyRepairSignal.y, 1.0);
+    return lerp(1.0, repairRadius, repairStrength);
 }
 
 float HistoryFixPrimaryRoughness(uint2 pixel, float4 guide2)
@@ -206,9 +206,9 @@ void CSHistoryFix(uint3 id : SV_DispatchThreadID)
 
     uint2 pixel = id.xy;
     float4 centerColor = _HistoryFixInput.Load(int3(pixel, 0));
-    float4 centerYoungHistorySignal = _YoungHistorySignal.Load(int3(pixel, 0));
-    float historyFixStrength = ComputeYoungAtrousStrength(centerYoungHistorySignal);
-    int radius = clamp((int)ceil(centerYoungHistorySignal.y), 0, 4);
+    float4 centerHistoryRepairSignal = _YoungHistorySignal.Load(int3(pixel, 0));
+    float historyFixStrength = ComputeHistoryRepairStrength(centerHistoryRepairSignal);
+    int radius = clamp((int)ceil(centerHistoryRepairSignal.y), 0, 4);
 
     if (historyFixStrength <= 1e-4 || radius <= 0)
     {
@@ -236,7 +236,7 @@ void CSHistoryFix(uint3 id : SV_DispatchThreadID)
     float centerRoughness = HistoryFixPrimaryRoughness(pixel, centerGuide2);
     float centerLuminance = ComputeLuminance(centerColor.rgb);
     float4 centerMoments = _Moments.Load(int3(pixel, 0));
-    float varianceSigma = sqrt(LoadDenoiserVariance(centerMoments, centerYoungHistorySignal) + 1e-5);
+    float varianceSigma = sqrt(LoadDenoiserVariance(centerMoments, centerHistoryRepairSignal) + 1e-5);
 
     float4 sum = centerColor;
     float weightSum = 1.0;
@@ -316,28 +316,25 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
     }
 
     float4 centerMoments = _Moments.Load(int3(pixel, 0));
-    float4 centerYoungHistorySignal = _YoungHistorySignal.Load(int3(pixel, 0));
-    float historyAge = max(centerMoments.z - 1.0, 0.0);
-    float youngBlend = _YoungHistoryFrames > 0
-        ? saturate(1.0 - historyAge / (float)_YoungHistoryFrames) : 0.0;
-    bool matchSurfaceOwner = ATROUS_SIGNAL_KIND == 0 && youngBlend > 0.0;
+    float4 centerHistoryRepairSignal = _YoungHistorySignal.Load(int3(pixel, 0));
+    bool repairViewportEdge = ATROUS_SIGNAL_KIND == 0 && centerHistoryRepairSignal.z > 0.0;
     float4 centerGuide1 = (float4)0.0;
-    if (ATROUS_SIGNAL_KIND == 2 || matchSurfaceOwner)
+    if (ATROUS_SIGNAL_KIND == 2 || repairViewportEdge)
         centerGuide1 = _Guide1.Load(int3(pixel, 0));
 
     float centerLuminance = ComputeLuminance(centerColor.rgb);
-    float varianceSigma = sqrt(LoadDenoiserVariance(centerMoments, centerYoungHistorySignal) + 1e-5);
-    float youngRadiusScale = ComputeYoungAtrousRadiusScale(centerYoungHistorySignal);
+    float varianceSigma = sqrt(LoadDenoiserVariance(centerMoments, centerHistoryRepairSignal) + 1e-5);
+    float repairRadiusScale = ComputeHistoryRepairRadiusScale(centerHistoryRepairSignal);
     static const float kLuminanceSigmaScale = 4.0;
 
-    // Match the center tap to the separable B-spline on fresh history.
     float kernelCenter = AtrousKernelWeight(2);
-    float centerWeight = lerp(1.0, kernelCenter * kernelCenter, youngBlend);
+    float kernelCenterWeight = kernelCenter * kernelCenter;
+    float centerWeight = _AtrousStepSize > 1 || repairViewportEdge ? kernelCenterWeight : 1.0;
     float4 sum = centerColor * centerWeight;
     float weightSum = centerWeight;
     int step = max(_AtrousStepSize, 1);
-    if (matchSurfaceOwner && step > 1)
-        step += (int)round((float)step * youngBlend);
+    if (repairViewportEdge && step > 1)
+        step *= 2;
 
     [unroll]
     for (int ky = 0; ky < 5; ky++)
@@ -353,7 +350,7 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
             if (samplePixel.x < 0 || samplePixel.y < 0 || samplePixel.x >= _Width || samplePixel.y >= _Height)
                 continue;
 
-            if (matchSurfaceOwner && _Guide1.Load(int3(samplePixel, 0)).z != centerGuide1.z)
+            if (repairViewportEdge && any(_Guide1.Load(int3(samplePixel, 0)).zw != centerGuide1.zw))
                 continue;
 
             float4 sampleGuide0 = _Guide0.Load(int3(samplePixel, 0));
@@ -373,9 +370,9 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
             if (weight <= 0.0)
                 continue;
 
-            weight *= youngRadiusScale;
+            weight *= repairRadiusScale;
 
-            float colorDelta = abs(ComputeLuminance(sampleColor.rgb) - centerLuminance) / max(kLuminanceSigmaScale * varianceSigma * youngRadiusScale, 1e-3);
+            float colorDelta = abs(ComputeLuminance(sampleColor.rgb) - centerLuminance) / max(kLuminanceSigmaScale * varianceSigma * repairRadiusScale, 1e-3);
             weight *= exp(-colorDelta);
 
             sum += sampleColor * weight;

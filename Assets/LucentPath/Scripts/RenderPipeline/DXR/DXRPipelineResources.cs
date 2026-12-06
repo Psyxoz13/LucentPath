@@ -16,6 +16,8 @@ namespace LucentPath.Rendering
         public ComputeKernel CheckerboardResolve;
         public ComputeKernel PrepareBuffers;
         public ComputeKernel PrepareRayReconstruction;
+        public ComputeKernel PrepareReblur;
+        public ComputeKernel ResolveReblur;
         public ComputeKernel DecayGuidingField;
         public ComputeKernel BuildLightingAliases;
         public ComputeKernel TaaResolve;
@@ -30,6 +32,7 @@ namespace LucentPath.Rendering
         public ComputeKernel ResolvePathReuse;
         public ComputeKernel ClearPathArgs;
         public ComputeKernel CompactPaths;
+        public ComputeKernel CompactSurvivingPaths;
         public ComputeKernel BuildShadeArgs;
         public ComputeKernel AccumulateSecondary;
         public ComputeKernel ReflectionPrePass;

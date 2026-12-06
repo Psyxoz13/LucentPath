@@ -2,6 +2,7 @@
 #pragma kernel CSShadeAdvance LUCENT_PATH_SHADE_ADVANCE_ONLY
 #pragma multi_compile _ LUCENT_SHADE_SIMPLE
 #pragma multi_compile_local _ LUCENT_NEE_SINGLE_ANALYTIC
+#pragma multi_compile_local _ LUCENT_NEE_WAVE_ENVIRONMENT
 #pragma multi_compile_local _ LUCENT_ENVIRONMENT_PRESAMPLED
 #pragma require inlineraytracing
 #pragma only_renderers d3d11 metal vulkan

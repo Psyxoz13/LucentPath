@@ -29,8 +29,11 @@ uint _SurfelDedupResolution;
 #include "Assets/LucentPath/Shaders/DXR/DXRLucentPathPayload.hlsl"
 #include "Assets/LucentPath/Shaders/LucentPathPassShared.hlsl"
 #include "Assets/LucentPath/Shaders/LucentPathCheckerboard.hlsl"
+#include "Assets/LucentPath/Shaders/LucentPathWaveAppend.hlsl"
 
 RWStructuredBuffer<float> _PathDistances;
+RWTexture2D<float2> _ReblurFirstHitDistance;
+int _CaptureReblurDistances;
 RWTexture2D<float4> _Guide0;
 RWTexture2D<float4> _Guide1;
 RWTexture2D<float4> _Guide2;
@@ -83,8 +86,7 @@ uint DeltaReflectionPayloadOffset(uint slot)
 
 void AppendDeltaReflectionPath(uint pathIndex, RayPayload payload)
 {
-    uint slot;
-    InterlockedAdd(_DeltaReflectionArgs[0], 1u, slot);
+    uint slot = LucentWaveAppendSlot(_DeltaReflectionArgs, 0u, true);
     _DeltaReflectionPrimaryHits.Store(slot * 4u, pathIndex);
     uint offset = DeltaReflectionPayloadOffset(slot);
     _DeltaReflectionPrimaryHits.Store4(offset, uint4(payload.g0, payload.g1, payload.g2, payload.g3));
@@ -620,11 +622,25 @@ void DxrResolveRearReflectionExit(uint2 pixel, uint pathIndex, SurfaceData surfa
     state.flags |= PATH_FLAG_SKY_TRANSMISSION_RESOLVED;
 }
 
+void RecordReblurFirstHit(uint2 pixel, Ray ray, Hit hit, PathState state)
+{
+    if (_CaptureReblurDistances == 0 || _PathPlane != PATH_PLANE_MAIN || state.depth != 1u)
+        return;
+
+    uint signal = GetPathSignalKind(state);
+    float distance = clamp(hit.didHit != 0u ? hit.t : ray.maxDistance, 1e-4, 65504.0);
+    if (signal == PATH_SIGNAL_SURFACE)
+        _ReblurFirstHitDistance[pixel] = float2(distance, 0.0);
+    else if (signal == PATH_SIGNAL_REFLECTION)
+        _ReblurFirstHitDistance[pixel] = float2(0.0, distance);
+}
+
 void DxrTraceAndResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState state, out Hit hit, out GpuSurfaceHit surfaceHit)
 {
     Ray ray = GetPathRay(state);
     RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 1u);
     hit = CreateHitFromPayload(payload);
+    RecordReblurFirstHit(pixelIndex, ray, hit, state);
     surfaceHit = UnpackHitPayload(payload, ray.origin, ray.direction);
 
     if (hit.didHit != 0u)
@@ -744,6 +760,7 @@ void FinalizePathAtBounceLimit(uint2 pixel, inout PathState state)
     Ray ray = GetPathRay(state);
     RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 1u);
     Hit hit = CreateHitFromPayload(payload);
+    RecordReblurFirstHit(pixel, ray, hit, state);
     if (state.depth > 0u && hit.didHit != 0u)
     {
         uint pathIndex = GetPathIndex(pixel);

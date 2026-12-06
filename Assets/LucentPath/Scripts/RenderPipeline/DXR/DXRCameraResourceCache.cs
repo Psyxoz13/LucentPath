@@ -271,19 +271,19 @@ namespace LucentPath.Rendering
                 $"DXR_HistoryFixedTransmissionSignal_{width}x{height}",
                 FilterMode.Bilinear);
 
-            state.SurfaceSignal.YoungHistorySignal = CreateCameraTexture(
+            state.SurfaceSignal.HistoryRepairSignal = CreateCameraTexture(
                 lightingDesc,
-                $"DXR_SurfaceYoungHistorySignal_{width}x{height}",
+                $"DXR_SurfaceHistoryRepairSignal_{width}x{height}",
                 FilterMode.Point);
 
-            state.ReflectionSignal.YoungHistorySignal = CreateCameraTexture(
+            state.ReflectionSignal.HistoryRepairSignal = CreateCameraTexture(
                 lightingDesc,
-                $"DXR_ReflectionYoungHistorySignal_{width}x{height}",
+                $"DXR_ReflectionHistoryRepairSignal_{width}x{height}",
                 FilterMode.Point);
 
-            state.TransmissionSignal.YoungHistorySignal = CreateCameraTexture(
+            state.TransmissionSignal.HistoryRepairSignal = CreateCameraTexture(
                 lightingDesc,
-                $"DXR_TransmissionYoungHistorySignal_{width}x{height}",
+                $"DXR_TransmissionHistoryRepairSignal_{width}x{height}",
                 FilterMode.Point);
 
             state.DirectLighting = CreateCameraTexture(lightingDesc, $"DXR_Direct_{width}x{height}", FilterMode.Bilinear);
@@ -429,6 +429,7 @@ namespace LucentPath.Rendering
             state.IsLastPresentationUsedDlss = false;
             state.LastRenderSettingsHash = 0;
 #if UNITY_EDITOR
+            state.LastEditorPresentationSource = null;
             state.LastEditorCameraHash = 0;
             state.LastEditorInvalidationVersion = 0;
 #endif
@@ -656,7 +657,7 @@ namespace LucentPath.Rendering
             return GraphicsFormat.R8_UNorm;
         }
 
-        private static RTHandle CreateCameraTexture(RenderTextureDescriptor desc, string name, FilterMode filterMode)
+        internal static RTHandle CreateCameraTexture(RenderTextureDescriptor desc, string name, FilterMode filterMode)
         {
             return RTHandles.Alloc(desc, filterMode, TextureWrapMode.Clamp, name: name);
         }
@@ -765,9 +766,9 @@ namespace LucentPath.Rendering
                    IsRtHandleValid(state.SurfaceSignal.HistoryFixedSignal, width, height) &&
                    IsRtHandleValid(state.ReflectionSignal.HistoryFixedSignal, width, height) &&
                    IsRtHandleValid(state.TransmissionSignal.HistoryFixedSignal, width, height) &&
-                   IsRtHandleValid(state.SurfaceSignal.YoungHistorySignal, width, height) &&
-                   IsRtHandleValid(state.ReflectionSignal.YoungHistorySignal, width, height) &&
-                   IsRtHandleValid(state.TransmissionSignal.YoungHistorySignal, width, height) &&
+                   IsRtHandleValid(state.SurfaceSignal.HistoryRepairSignal, width, height) &&
+                   IsRtHandleValid(state.ReflectionSignal.HistoryRepairSignal, width, height) &&
+                   IsRtHandleValid(state.TransmissionSignal.HistoryRepairSignal, width, height) &&
                    IsRtHandleValid(state.PrimaryHitDistance, width, height) &&
                    IsRtHandleValid(state.PrevPrimaryHitDistance, width, height) &&
                    IsRtHandleValid(state.ReflectionHitDistance, width, height) &&
@@ -886,10 +887,13 @@ namespace LucentPath.Rendering
             ReleaseRtHandle(ref state.SurfaceSignal.HistoryFixedSignal);
             ReleaseRtHandle(ref state.ReflectionSignal.HistoryFixedSignal);
             ReleaseRtHandle(ref state.TransmissionSignal.HistoryFixedSignal);
-            ReleaseRtHandle(ref state.SurfaceSignal.YoungHistorySignal);
-            ReleaseRtHandle(ref state.ReflectionSignal.YoungHistorySignal);
-            ReleaseRtHandle(ref state.TransmissionSignal.YoungHistorySignal);
+            ReleaseRtHandle(ref state.SurfaceSignal.HistoryRepairSignal);
+            ReleaseRtHandle(ref state.ReflectionSignal.HistoryRepairSignal);
+            ReleaseRtHandle(ref state.TransmissionSignal.HistoryRepairSignal);
             ReleaseRtHandle(ref state.PrimaryHitDistance);
+            ReleaseRtHandle(ref state.ReblurFirstHitDistance);
+            state.Reblur?.Dispose();
+            state.Reblur = null;
             ReleaseRtHandle(ref state.PrevPrimaryHitDistance);
             ReleaseRtHandle(ref state.ReflectionHitDistance);
             ReleaseRtHandle(ref state.PrevReflectionHitDistance);

@@ -1,14 +1,40 @@
 #pragma kernel CSClearPathArgs LUCENT_PATH_KERNEL_INIT_PATH LUCENT_PATH_DXR_MERGED
 #pragma kernel CSCompactPaths LUCENT_PATH_KERNEL_INIT_PATH LUCENT_PATH_DXR_MERGED
+#pragma kernel CSCompactSurvivingPaths LUCENT_PATH_SURVIVORS
 #pragma kernel CSBuildShadeArgs LUCENT_PATH_KERNEL_INIT_PATH LUCENT_PATH_DXR_MERGED
 #pragma kernel CSCompactPathReuseContinuations LUCENT_PATH_REUSE_COMPACT
 #pragma only_renderers d3d11 metal vulkan
 #pragma require wavebasic wavevote waveballot wavemath
 
+#define LUCENT_SURVIVING_PATH_ARGS_INDEX 5u
+
 #if defined(LUCENT_PATH_REUSE_COMPACT)
 int _Width;
 int _Height;
 #include "../Lighting/PathReuseContinuation.hlsl"
+#elif defined(LUCENT_PATH_SURVIVORS)
+#include "../LucentPathCommon.hlsl"
+#include "../LucentPathWaveAppend.hlsl"
+
+StructuredBuffer<uint> _PathFlags;
+StructuredBuffer<uint> _ActivePathIndices;
+RWStructuredBuffer<uint> _SimplePathIndices;
+RWStructuredBuffer<uint> _DispatchArgs;
+int _ShadeDispatchStride;
+
+[numthreads(64, 1, 1)]
+void CSCompactSurvivingPaths(uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.y * (uint)_ShadeDispatchStride + id.x;
+    if (index >= _DispatchArgs[0])
+        return;
+
+    uint pathIndex = _ActivePathIndices[index];
+    bool survives = (_PathFlags[pathIndex] & PATH_FLAG_ACTIVE) != 0u;
+    uint slot = LucentWaveAppendSlot(_DispatchArgs, LUCENT_SURVIVING_PATH_ARGS_INDEX, survives);
+    if (survives)
+        _SimplePathIndices[slot] = pathIndex;
+}
 #else
 
 #include "../LucentPathPassShared.hlsl"
@@ -39,6 +65,9 @@ void CSClearPathArgs(uint3 id : SV_DispatchThreadID)
     _DispatchArgs[2] = 1u;
     _DispatchArgs[3] = 0u;
     _DispatchArgs[4] = 0u;
+    _DispatchArgs[LUCENT_SURVIVING_PATH_ARGS_INDEX] = 0u;
+    _DispatchArgs[LUCENT_SURVIVING_PATH_ARGS_INDEX + 1u] = 1u;
+    _DispatchArgs[LUCENT_SURVIVING_PATH_ARGS_INDEX + 2u] = 1u;
 }
 
 void WriteShadeBucketArgs(uint count, uint baseIndex)

@@ -25,7 +25,7 @@ MonoBehaviour:
     probeSamplingDebugTexture: {fileID: 0}
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures: []
-  m_RendererFeatureMap:
+  m_RendererFeatureMap: 
   PathTracingRayGenShader: {fileID: 4807578003741378534, guid: 8dccd0c88d170b94db4d57f8e3648cd6, type: 3}
   ResolveSecondaryGuidesCompute: {fileID: 7200000, guid: 62adbae66bbb4a69840e0672ecf64fcf, type: 3}
   AccumulateFrameCompute: {fileID: 7200000, guid: a5c0ce11604e4c81879c0036f91633c5, type: 3}
@@ -105,7 +105,7 @@ MonoBehaviour:
     IsEnvironmentNee: 1
     LightNeeRisCandidates: 1
     IsEmissiveSurfelNee: 1
-    EmissiveSurfelNeeMaxCandidates: 32
+    EmissiveSurfelNeeMaxCandidates: 8
     IsSkyObjectLighting: 1
     MaxLights: 32
     MaxInstanceCount: 65536
@@ -114,10 +114,10 @@ MonoBehaviour:
     DirectIntensity: 1
     DebugVisualizationMode: 0
   PathReuseSettings:
-    IsEnabled: 0
+    IsEnabled: 1
   TemporalHistorySettings:
-    MaxHistoryLength: 42
-    LowConfidenceSpatialBlend: 0.35
+    MaxHistoryLength: 36
+    LowConfidenceSpatialBlend: 0.142
     GuideMinSignalWeight: 0.001
     GuidePlanarNormalThreshold: 0.999
     GuideMaxVirtualProjectionErrorPixels: 1
@@ -134,23 +134,21 @@ MonoBehaviour:
     DepthConfidenceScale: 1
     NormalConfidencePower: 1
     ConfidencePower: 1
-    ConfidenceDitherStrength: 1
+    ConfidenceDitherStrength: 0
   DisocclusionRecoverySettings:
     SpatialBootstrapRadius: 2
-    SpatialBootstrapDepthRejectThreshold: 0.06
-    SpatialBootstrapNormalThreshold: 0.88
-    SpatialBootstrapDepthPhi: 8
-    SpatialBootstrapNormalPhi: 16
-    HistoryMissSpatialBlend: 0.45
-    BootstrapCompactionThreshold: 0.1
-    SpatialBootstrapLuminancePhi: 10
-    SpatialBootstrapLuminanceFloor: 0.05
-    SpatialBootstrapVarianceCutoff: 0.3
+    SpatialBootstrapDepthRejectThreshold: 0.04
+    SpatialBootstrapNormalThreshold: 0.95
+    SpatialBootstrapDepthPhi: 4
+    SpatialBootstrapNormalPhi: 8
+    HistoryMissSpatialBlend: 0.8
+    BootstrapCompactionThreshold: 0.18
+    SpatialBootstrapLuminancePhi: 0.1
+    SpatialBootstrapLuminanceFloor: 0.08
+    SpatialBootstrapVarianceCutoff: 0.5
     SpatialBootstrapVarianceMinBlend: 0.05
-    YoungHistoryFrames: 16
-    YoungHistoryRadius: 4
-    YoungHistoryBlend: 0.6
-    YoungHistoryVarianceBoost: 3
+    HistoryFixRadius: 3
+    RepairVarianceBoost: 3
   ATrousSettings:
     AtrousIterations: 5
     SurfaceAtrousIterations: 3

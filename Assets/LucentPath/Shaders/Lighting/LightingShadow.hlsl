@@ -701,6 +701,17 @@ struct DirectLightingContext
     bool valid;
 };
 
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
+float GetLateNeeSampleWeight(PathSampler pathSample, uint bounce, uint lightSalt, float survival)
+{
+    if (bounce < 2u)
+        return 1.0;
+
+    uint draw = Hash(pathSample.pixelSeed ^ Hash(pathSample.sampleIndex ^ lightSalt) ^ Hash(bounce));
+    return UintToFloat01(WaveReadLaneFirst(draw)) < survival ? rcp(survival) : 0.0;
+}
+#endif
+
 DirectLightingContext PrepareDirectLightingContextWithBSDF(uint2 pixel, SurfaceData surface, LobeSet set, PathSampler pathSample, uint bounce, uint shadowChannel)
 {
     DirectLightingContext ctx;
@@ -993,6 +1004,13 @@ void EstimateSurfelDirectLighting(
     if (_EmissiveSurfelNeeEnabled == 0 || SelectableLobeCount(set) == 0u)
         return;
 
+    float neeSampleWeight = 1.0;
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
+    neeSampleWeight = GetLateNeeSampleWeight(pathSample, bounce, 0x4FA3271Bu, 0.625);
+    if (neeSampleWeight == 0.0)
+        return;
+#endif
+
     uint candHash = Hash(pathSample.pixelSeed ^ pathSample.sampleIndex ^ (bounce * 0xA7F1E9C3u) ^ 0x9E3779B9u);
     float uSelect = UintToFloat01(candHash);
     float2 uCone = float2(UintToFloat01(Hash(candHash)), UintToFloat01(Hash(candHash ^ 0x68E31DA4u)));
@@ -1047,7 +1065,7 @@ void EstimateSurfelDirectLighting(
 
     float bsdfPdf = BSDF_PDF(surface, frame, set, wo, dir, BXDF_FLAG_ALL);
     float mis = PowerHeuristic(guidePdf, bsdfPdf);
-    float3 base = radiance * cosTheta * terminator * mis / max(guidePdf, 1e-6);
+    float3 base = radiance * cosTheta * terminator * mis / max(guidePdf, 1e-6) * neeSampleWeight;
     surfaceContribution = sF * base;
     reflectionContribution = rF * base;
     transmissionContribution = tF * base;
@@ -1183,7 +1201,11 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
     result += distantSurface + distantReflection + distantTransmission;
 
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
-    if (envActive)
+    float envSampleWeight = 1.0;
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
+    envSampleWeight = GetLateNeeSampleWeight(pathSample, bounce, 0xD39BFA07u, 0.5);
+#endif
+    if (envActive && envSampleWeight > 0.0)
     {
         float envU = GetBounceRisAuxSample(pathSample, bounce);
 #if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
@@ -1219,7 +1241,7 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
                     if (Max3(envF) > 1e-8)
                     {
                         float envMis = PowerHeuristic(envPdf, envBsdfPdf);
-                        result += envF * envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6);
+                        result += envF * envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
                     }
                 }
             }
@@ -1239,7 +1261,7 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
                     {
                         float envBsdfPdf = BSDF_PDF(surface, frame, set, wo, envDir, BXDF_FLAG_ALL);
                         float envMis = PowerHeuristic(envPdf, envBsdfPdf);
-                        result += envF * envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6);
+                        result += envF * envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
                     }
                 }
             }
@@ -1317,7 +1339,11 @@ void EstimateDirectLightingSplitWithBSDF(
     transmissionContribution += distantTransmission;
 
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
-    if (envActive)
+    float envSampleWeight = 1.0;
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
+    envSampleWeight = GetLateNeeSampleWeight(pathSample, bounce, 0xD39BFA07u, 0.5);
+#endif
+    if (envActive && envSampleWeight > 0.0)
     {
         float envU = GetBounceRisAuxSample(pathSample, bounce);
 #if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
@@ -1355,7 +1381,7 @@ void EstimateDirectLightingSplitWithBSDF(
                     {
                         float envBsdfPdf = BSDF_PDF(surface, frame, set, wo, envDir, BXDF_FLAG_ALL);
                         float envMis = PowerHeuristic(envPdf, envBsdfPdf);
-                        float3 envBase = envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6);
+                        float3 envBase = envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
                         surfaceContribution += envSurfaceF * envBase;
                         reflectionContribution += envReflectionF * envBase;
                         transmissionContribution += envTransmissionF * envBase;
@@ -1382,7 +1408,7 @@ void EstimateDirectLightingSplitWithBSDF(
                     {
                         float envBsdfPdf = BSDF_PDF(surface, frame, set, wo, envDir, BXDF_FLAG_ALL);
                         float envMis = PowerHeuristic(envPdf, envBsdfPdf);
-                        float3 envBase = envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6);
+                        float3 envBase = envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
                         surfaceContribution += envSurfaceF * envBase;
                         reflectionContribution += envReflectionF * envBase;
                         transmissionContribution += envTransmissionF * envBase;

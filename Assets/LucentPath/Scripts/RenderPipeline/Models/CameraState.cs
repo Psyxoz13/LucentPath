@@ -50,6 +50,9 @@ namespace LucentPath.Rendering
         public RTHandle PrimaryTransmissionTint;
         public RTHandle PrimaryHitDistance;
         public RTHandle PrevPrimaryHitDistance;
+        public RTHandle ReblurFirstHitDistance;
+        public ReblurFrameResources Reblur;
+        public Matrix4x4 LastNonJitteredGpuProjection;
         public RTHandle ReflectionHitDistance;
         public RTHandle PrevReflectionHitDistance;
         public RTHandle TransmissionHitDistance;
@@ -99,6 +102,7 @@ namespace LucentPath.Rendering
         public int LastOrthographic;
         public int LastRenderSettingsHash;
 #if UNITY_EDITOR
+        public RTHandle LastEditorPresentationSource;
         public int LastEditorCameraHash;
         public int LastEditorInvalidationVersion;
 #endif
@@ -118,7 +122,7 @@ namespace LucentPath.Rendering
             public RTHandle PrevGuide2;
             public RTHandle DenoisedSignal;
             public RTHandle HistoryFixedSignal;
-            public RTHandle YoungHistorySignal;
+            public RTHandle HistoryRepairSignal;
         }
 
         internal class CameraSecondaryGuideEvent

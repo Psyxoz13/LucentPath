@@ -13,7 +13,7 @@ namespace LucentPath.Rendering
             _kernels = kernels;
         }
 
-        public void Dispatch(CommandBuffer cmd, CameraState state, int groupsX, int groupsY)
+        public void Dispatch(CommandBuffer cmd, CameraState state, int groupsX, int groupsY, ReblurFrameResources reblur = null)
         {
             DenoisePassCore.Dispatch(
                 cmd,
@@ -24,7 +24,9 @@ namespace LucentPath.Rendering
                 _context.BuildLightingAliases,
                 _kernels.BindLightingAliasResources,
                 groupsX,
-                groupsY);
+                groupsY,
+                reblur,
+                _context.ResolveReblur);
         }
     }
 }

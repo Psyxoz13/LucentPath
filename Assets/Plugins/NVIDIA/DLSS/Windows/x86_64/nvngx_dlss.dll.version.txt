@@ -1,0 +1,2 @@
+Latest
+https://raw.githubusercontent.com/NVIDIA/DLSS/main/lib/Windows_x86_64/rel/nvngx_dlss.dll

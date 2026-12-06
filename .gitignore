@@ -1,26 +1,34 @@
-Library/
-Temp/
-Obj/
-Logs/
-Build/
-Builds/
-UserSettings/
-.vs/
-*.user
-__pycache__/
+# Unity generated folders
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]serSettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
 
-# Local Unity diagnostics and build products
-MemoryCaptures/
-Recordings/
-NsightTrace*/
-*.ngfx-gputrace
+# IDE and editor settings
+.vs/
+.idea/
+.vscode/
+
+# Auto-generated project files
 *.csproj
 *.sln
 *.slnx
+*.user
 *.userprefs
-*.log
-/NativeBuild/
-/Assets/LucentPath/Plugins.meta
-/Assets/LucentPath/Plugins/
-/Assets/Plugins.meta
-/Assets/Plugins/
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Unity cache and generated metadata
+sysinfo.txt
+*.apk
+*.aab

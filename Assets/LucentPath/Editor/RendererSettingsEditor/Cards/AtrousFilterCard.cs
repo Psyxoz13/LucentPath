@@ -17,6 +17,9 @@ namespace LucentPath.EditorUi.RendererSettings
                 return;
             }
 
+            AddEnumField(parent, "Denoiser Mode", () => aTrousSettings.Mode, value => aTrousSettings.Mode = value,
+                "Choose the denoiser for Native or DLSS Super Resolution. Native follows the Checkerboard setting. REBLUR requires DX12 and 1 SPP.");
+
             AddFloatSliderField(
                 parent,
                 "Reflection Pre-Pass Radius",

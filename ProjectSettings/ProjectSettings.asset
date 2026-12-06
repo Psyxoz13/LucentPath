@@ -797,7 +797,7 @@ PlayerSettings:
   webEnableSubmoduleStrippingCompatibility: 0
   webProgressiveAssetLoading: 0
   scriptingDefineSymbols:
-    Standalone: ENABLE_NVIDIA_MODULE
+    Standalone: ENABLE_NVIDIA_MODULE;SENTIS_ANALYTICS_ENABLED;APP_UI_EDITOR_ONLY
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend:
@@ -899,11 +899,11 @@ PlayerSettings:
   activeInputHandler: 2
   windowsGamepadBackendHint: 0
   enableDirectStorage: 0
-  cloudProjectId:
+  cloudProjectId: ea5c0b1d-d571-4b8b-b2ab-0f71a8215fe1
   framebufferDepthMemorylessMode: 0
   qualitySettingsNames: []
   projectName: Unity Path Tracing
-  organizationId:
+  organizationId: artslyfox13
   cloudEnabled: 0
   legacyClampBlendShapeWeights: 0
   hmiLoadingImage: {fileID: 0}

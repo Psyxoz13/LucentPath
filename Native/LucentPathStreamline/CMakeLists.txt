@@ -6,8 +6,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS OFF)
 
-set(STREAMLINE_SDK_ROOT "" CACHE PATH "NVIDIA Streamline SDK root")
-set(UNITY_EDITOR_ROOT "" CACHE PATH "Unity Editor root used for PluginAPI headers")
+set(STREAMLINE_SDK_ROOT "D:/Programs/NVIDIA STREAMLINE v2.14.16" CACHE PATH "NVIDIA Streamline SDK root")
+set(UNITY_EDITOR_ROOT "E:/UnityProjects/6000.6.9f1/Editor" CACHE PATH "Unity Editor root used for PluginAPI headers")
 set(LUCENTPATH_NATIVE_OUTPUT "${CMAKE_SOURCE_DIR}/../../Assets/LucentPath/Plugins/x86_64" CACHE PATH "Unity native plugin output directory")
 
 add_library(LucentPathStreamline SHARED

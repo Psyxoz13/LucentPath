@@ -2,9 +2,17 @@ using System;
 
 namespace LucentPath.Rendering.Settings
 {
+    public enum NativeDenoiserMode
+    {
+        Native,
+        NativeFullRate,
+        Reblur
+    }
+
     [Serializable]
     public class ATrousSettings
     {
+        public NativeDenoiserMode Mode;
         public int AtrousIterations = 3;
         public int SurfaceAtrousIterations = 5;
         public int ReflectionAtrousIterations = 5;

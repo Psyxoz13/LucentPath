@@ -31,7 +31,9 @@ namespace LucentPath.Rendering
             ComputeKernel buildLightingAliases,
             Action<CommandBuffer, CameraState, RTHandle, RTHandle, RTHandle, RTHandle> bindLightingAliasResources,
             int groupsX,
-            int groupsY)
+            int groupsY,
+            ReblurFrameResources reblur,
+            ComputeKernel resolveReblur)
         {
             var surfaceIterations = state.FrameSettings.SurfaceAtrousIterations;
             var reflectionIterations = state.FrameSettings.ReflectionAtrousIterations;
@@ -39,7 +41,7 @@ namespace LucentPath.Rendering
 
             cmd.BeginSample(_surfaceDenoiseMarker);
 
-            var surfaceDenoised = DispatchSignal(
+            var surfaceDenoised = reblur != null ? state.SurfaceSignal.Signal : DispatchSignal(
                 cmd,
                 state,
                 asset,
@@ -55,7 +57,7 @@ namespace LucentPath.Rendering
                 state.SurfaceSignal.Guide1,
                 state.SurfaceSignal.Guide2,
                 state.SurfaceSignal.Moments,
-                state.SurfaceSignal.YoungHistorySignal,
+                state.SurfaceSignal.HistoryRepairSignal,
                 state.PrimaryHitDistance,
                 state.SurfaceSignal.Signal,
                 0);
@@ -80,7 +82,7 @@ namespace LucentPath.Rendering
                 state.ReflectionSignal.Guide1,
                 state.ReflectionSignal.Guide2,
                 state.ReflectionSignal.Moments,
-                state.ReflectionSignal.YoungHistorySignal,
+                state.ReflectionSignal.HistoryRepairSignal,
                 state.ReflectionHitDistance,
                 state.ReflectionSignal.Signal,
                 1);
@@ -105,12 +107,19 @@ namespace LucentPath.Rendering
                 state.TransmissionSignal.Guide1,
                 state.TransmissionSignal.Guide2,
                 state.TransmissionSignal.Moments,
-                state.TransmissionSignal.YoungHistorySignal,
+                state.TransmissionSignal.HistoryRepairSignal,
                 state.TransmissionHitDistance,
                 state.TransmissionSignal.Signal,
                 2);
 
             cmd.EndSample(_transmissionDenoiseMarker);
+
+            if (reblur != null)
+            {
+                reblur.Resolve(cmd, resolveReblur, surfaceDenoised, reflectionDenoised, groupsX, groupsY);
+                surfaceDenoised = reblur.Diffuse;
+                reflectionDenoised = reblur.Specular;
+            }
 
             cmd.BeginSample(_compositeMarker);
 
@@ -157,7 +166,7 @@ namespace LucentPath.Rendering
             RTHandle guide1,
             RTHandle guide2,
             RTHandle moments,
-            RTHandle youngHistorySignal,
+            RTHandle historyRepairSignal,
             RTHandle hitDistance,
             RTHandle historyFeedback,
             int signalKind)
@@ -179,7 +188,7 @@ namespace LucentPath.Rendering
                 guide1,
                 guide2,
                 moments,
-                youngHistorySignal,
+                historyRepairSignal,
                 hitDistance);
 
             cmd.EndSample(_historyFixMarker);
@@ -193,7 +202,6 @@ namespace LucentPath.Rendering
 
             cmd.SetComputeFloatParam(compute, AtrousDepthPhiProperty, Mathf.Max(.1f, asset.ATrousSettings.AtrousDepthPhi));
             cmd.SetComputeFloatParam(compute, AtrousNormalPhiProperty, Mathf.Max(1f, asset.ATrousSettings.AtrousNormalPhi));
-            cmd.SetComputeIntParam(compute, YoungHistoryFramesProperty, Mathf.Clamp(asset.DisocclusionRecoverySettings.YoungHistoryFrames, 0, 16));
             cmd.SetComputeTextureParam(compute, kernel, PrimaryRoughnessProperty, state.PrimaryRoughness.nameID);
 
             for (var i = 0; i < iterations; i++)
@@ -222,7 +230,7 @@ namespace LucentPath.Rendering
                 cmd.SetComputeTextureParam(compute, kernel, Guide1Property, guide1.nameID);
                 cmd.SetComputeTextureParam(compute, kernel, Guide2Property, guide2.nameID);
                 cmd.SetComputeTextureParam(compute, kernel, MomentsProperty, moments.nameID);
-                cmd.SetComputeTextureParam(compute, kernel, YoungHistorySignalProperty, youngHistorySignal.nameID);
+                cmd.SetComputeTextureParam(compute, kernel, HistoryRepairSignalProperty, historyRepairSignal.nameID);
                 cmd.SetComputeTextureParam(compute, kernel, PrimaryRoughnessProperty, state.PrimaryRoughness.nameID);
 
                 DispatchCompute(cmd, atrousFilter, groupsX, groupsY);
@@ -249,7 +257,7 @@ namespace LucentPath.Rendering
             RTHandle guide1,
             RTHandle guide2,
             RTHandle moments,
-            RTHandle youngHistorySignal,
+            RTHandle historyRepairSignal,
             RTHandle hitDistance)
         {
             var compute = historyFix.Compute;
@@ -263,7 +271,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, Guide1Property, guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, Guide2Property, guide2.nameID);
             cmd.SetComputeTextureParam(compute, kernel, MomentsProperty, moments.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, YoungHistorySignalProperty, youngHistorySignal.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, HistoryRepairSignalProperty, historyRepairSignal.nameID);
             cmd.SetComputeTextureParam(compute, kernel, HistoryFixHitDistanceProperty, hitDistance.nameID);
             cmd.SetComputeTextureParam(compute, kernel, PrimaryRoughnessProperty, state.PrimaryRoughness.nameID);
 

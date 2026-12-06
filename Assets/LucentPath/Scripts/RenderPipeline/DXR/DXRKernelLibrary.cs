@@ -55,6 +55,8 @@ namespace LucentPath.Rendering
             _pipelineResources.PrepareBuffers = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare Buffers", "CSPrepareBuffers");
 
             _pipelineResources.PrepareRayReconstruction = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare Ray Reconstruction", "CSPrepareRayReconstruction");
+            _pipelineResources.PrepareReblur = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare REBLUR", "CSPrepareReblur");
+            _pipelineResources.ResolveReblur = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Resolve REBLUR", "CSResolveReblur");
 
             _pipelineResources.DecayGuidingField = FindKernel(
                 _pipelineResources.Asset.PrepareBuffersCompute,
@@ -133,6 +135,10 @@ namespace LucentPath.Rendering
 
             _pipelineResources.CompactPaths = compactCompute != null
                 ? FindKernel(compactCompute, "Compact Paths", "CSCompactPaths")
+                : default;
+
+            _pipelineResources.CompactSurvivingPaths = compactCompute != null
+                ? FindKernel(compactCompute, "Compact Surviving Paths", "CSCompactSurvivingPaths")
                 : default;
 
             _pipelineResources.BuildShadeArgs = compactCompute != null
@@ -359,10 +365,8 @@ namespace LucentPath.Rendering
             cmd.SetComputeFloatParam(compute, SpatialBootstrapLuminanceFloorProperty, Mathf.Max(0f, disocclusion.SpatialBootstrapLuminanceFloor));
             cmd.SetComputeFloatParam(compute, SpatialBootstrapVarianceCutoffProperty, Mathf.Max(.001f, disocclusion.SpatialBootstrapVarianceCutoff));
             cmd.SetComputeFloatParam(compute, SpatialBootstrapVarianceMinBlendProperty, Mathf.Clamp01(disocclusion.SpatialBootstrapVarianceMinBlend));
-            cmd.SetComputeIntParam(compute, YoungHistoryFramesProperty, Mathf.Clamp(disocclusion.YoungHistoryFrames, 0, 16));
-            cmd.SetComputeIntParam(compute, YoungHistoryRadiusProperty, Mathf.Clamp(disocclusion.YoungHistoryRadius, 0, 4));
-            cmd.SetComputeFloatParam(compute, YoungHistoryBlendProperty, Mathf.Clamp01(disocclusion.YoungHistoryBlend));
-            cmd.SetComputeFloatParam(compute, YoungHistoryVarianceBoostProperty, Mathf.Max(1f, disocclusion.YoungHistoryVarianceBoost));
+            cmd.SetComputeIntParam(compute, HistoryFixRadiusProperty, Mathf.Clamp(disocclusion.HistoryFixRadius, 0, 4));
+            cmd.SetComputeFloatParam(compute, RepairVarianceBoostProperty, Mathf.Max(1f, disocclusion.RepairVarianceBoost));
 
             cmd.SetComputeFloatParam(compute, AtrousDepthPhiProperty, Mathf.Max(.1f, _pipelineResources.Asset.ATrousSettings.AtrousDepthPhi));
             cmd.SetComputeFloatParam(compute, AtrousNormalPhiProperty, Mathf.Max(1f, _pipelineResources.Asset.ATrousSettings.AtrousNormalPhi));
@@ -1020,9 +1024,9 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, SurfaceSignalUavProperty, state.SurfaceSignal.Signal.nameID);
             cmd.SetComputeTextureParam(compute, kernel, ReflectionSignalUavProperty, state.ReflectionSignal.Signal.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TransmissionSignalUavProperty, state.TransmissionSignal.Signal.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, SurfaceYoungHistorySignalProperty, state.SurfaceSignal.YoungHistorySignal.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, ReflectionYoungHistorySignalProperty, state.ReflectionSignal.YoungHistorySignal.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, TransmissionYoungHistorySignalProperty, state.TransmissionSignal.YoungHistorySignal.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, SurfaceHistoryRepairSignalProperty, state.SurfaceSignal.HistoryRepairSignal.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, ReflectionHistoryRepairSignalProperty, state.ReflectionSignal.HistoryRepairSignal.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TransmissionHistoryRepairSignalProperty, state.TransmissionSignal.HistoryRepairSignal.nameID);
 
             cmd.SetComputeTextureParam(compute, kernel, PrimaryHitDistanceProperty, state.PrimaryHitDistance.nameID);
             cmd.SetComputeTextureParam(compute, kernel, PrevPrimaryHitDistanceProperty, state.PrevPrimaryHitDistance.nameID);

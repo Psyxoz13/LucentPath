@@ -11,6 +11,7 @@ namespace LucentPath.Rendering
         private readonly DXRKernelLibrary _kernels;
 
         private const int DefaultThreadGroupSize = 8;
+        private const int SurvivingPathArgsOffset = 5 * sizeof(uint);
         private const int PathReusePairDistance = 2;
         private const int PathReuseCellGroups = DXRCameraResourceCache.PathReuseCellCount / 64;
         private const int PathPlaneUnsplit = 0;
@@ -56,13 +57,15 @@ namespace LucentPath.Rendering
             bool hasValidHistory,
             bool useRayReconstruction,
             bool useFrameCameraJitter,
-            bool usePresampledEnvironment)
+            bool usePresampledEnvironment,
+            bool fullRate,
+            bool captureReblurDistances)
         {
             cmd.BeginSample(_marker);
 
             {
                 cmd.SetGlobalInt(UseFrameCameraJitterProperty, useFrameCameraJitter ? 1 : 0);
-                bool useCheckerboard = !useRayReconstruction && _resources.Asset.CheckerboardSettings.IsEnabled;
+                bool useCheckerboard = !useRayReconstruction && !fullRate && _resources.Asset.CheckerboardSettings.IsEnabled;
                 var samplesPerPixel = state.FrameSettings.SamplesPerPixel;
                 var surfaceBounces = state.FrameSettings.SurfaceBounces;
                 var reflectionBounces = state.FrameSettings.ReflectionBounces;
@@ -74,6 +77,12 @@ namespace LucentPath.Rendering
                 var shadeGroupsY = Mathf.CeilToInt(shadeNeededGroups / (float)shadeGroupsX);
                 var shadeDispatchStride = shadeGroupsX * 64;
                 var shader = _resources.PathTracingRayGenShader;
+
+                cmd.SetRayTracingIntParam(shader, "_CaptureReblurDistances", captureReblurDistances ? 1 : 0);
+                cmd.SetRayTracingTextureParam(shader, "_ReblurFirstHitDistance",
+                    captureReblurDistances ? state.Reblur.FirstHitDistance.nameID : state.ReblurFirstHitDistance.nameID);
+                if (captureReblurDistances)
+                    CoreUtils.SetRenderTarget(cmd, state.Reblur.FirstHitDistance, ClearFlag.Color, Color.clear);
 
                 for (var i = 0; i < _resources.FrameComputes.Length; i++)
                 {
@@ -327,6 +336,8 @@ namespace LucentPath.Rendering
 
                 if (shadeActive)
                 {
+                    var waveNee = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_WAVE_ENVIRONMENT");
+                    cmd.SetKeyword(_resources.ShadeNee.Compute, waveNee, !useRayReconstruction && !useFrameCameraJitter);
                     var singleAnalyticCandidate = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_SINGLE_ANALYTIC");
                     cmd.SetKeyword(_resources.ShadeNee.Compute, singleAnalyticCandidate,
                         _resources.Asset.PathTracingSettings.LightNeeRisCandidates <= 1);
@@ -626,6 +637,7 @@ namespace LucentPath.Rendering
                 cmd.EndSample(_pathReuseMarker);
             }
 
+            var rouletteStart = Mathf.Max(1, _resources.Asset.PathTracingSettings.RussianRouletteStart);
             for (var bounce = firstBounce; bounce <= dispatchBounces; bounce++)
             {
                 cmd.BeginSample(_intersectMarker);
@@ -633,9 +645,11 @@ namespace LucentPath.Rendering
 
                 if (compactActive)
                 {
-                    // Advance may retire paths from this list. RayGenMain tests their live flags.
                     cmd.SetRayTracingIntParam(shader, UseCompactPathsProperty, 1);
-                    cmd.DispatchRays(shader, "RayGenMain", state.DispatchArgsBuffer, 0);
+                    if (bounce - 1 == rouletteStart && _resources.CompactSurvivingPaths.Compute != null)
+                        DispatchSurvivingPaths(cmd, state, shader, shadeGroupsX, shadeGroupsY);
+                    else
+                        cmd.DispatchRays(shader, "RayGenMain", state.DispatchArgsBuffer, 0);
                 }
                 else
                 {
@@ -671,6 +685,22 @@ namespace LucentPath.Rendering
                 DXRKernelLibrary.DispatchCompute(cmd, _resources.ResolvePathReuse, PathReuseCellGroups, 1);
                 cmd.EndSample(_pathReuseMarker);
             }
+        }
+
+        private void DispatchSurvivingPaths(
+            CommandBuffer cmd, CameraState state, RayTracingShader shader, int groupsX, int groupsY)
+        {
+            var survivors = _resources.CompactSurvivingPaths;
+            cmd.SetComputeIntParam(survivors.Compute, ShadeDispatchStrideProperty, groupsX * 64);
+            cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, PathFlagsProperty, state.PathFlagsBuffer);
+            cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, DispatchArgsProperty, state.DispatchArgsBuffer);
+            cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
+            cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, SimplePathIndicesProperty, state.SimplePathIndicesBuffer);
+            DXRKernelLibrary.DispatchCompute(cmd, survivors, groupsX, groupsY);
+
+            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.SimplePathIndicesBuffer);
+            cmd.DispatchRays(shader, "RayGenMain", state.DispatchArgsBuffer, SurvivingPathArgsOffset);
+            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
         }
 
         private void DispatchPathCompaction(CommandBuffer cmd, int groupsX, int groupsY)

@@ -1,5 +1,7 @@
 #pragma kernel CSPrepareBuffers
 #pragma kernel CSPrepareRayReconstruction
+#pragma kernel CSPrepareReblur LUCENT_REBLUR_KERNEL
+#pragma kernel CSResolveReblur LUCENT_REBLUR_KERNEL
 #pragma kernel CSDecayGuidingField
 #pragma kernel CSClearPathReuse
 #pragma kernel CSFinishPathReuseContinuations
@@ -206,3 +208,67 @@ void CSPrepareRayReconstruction(uint3 id : SV_DispatchThreadID)
     float2 motion = ConvertMotion(-_Guide1.Load(coord).xy);
     _MCPreparedMotionVectors[id.xy] = IsFiniteFloat2(motion) ? motion : 0.0;
 }
+
+#if defined(LUCENT_REBLUR_KERNEL)
+#include "../ThirdParty/NRD/NRD.hlsli"
+
+Texture2D<float4> _Guide2;
+Texture2D<float4> _ReblurFrameShadow;
+Texture2D<float2> _ReblurFirstHitDistance;
+RWTexture2D<float4> _ReblurMotion;
+RWTexture2D<float> _ReblurViewDepth;
+RWTexture2D<float4> _ReblurNormalRoughness;
+RWTexture2D<float4> _ReblurDiffuseInput;
+RWTexture2D<float4> _ReblurSpecularInput;
+Texture2D<float> _ReblurDepthInput;
+Texture2D<float4> _ReblurDiffuseOutput;
+Texture2D<float4> _ReblurSpecularOutput;
+Texture2D<float4> _ReblurNativeDiffuse;
+Texture2D<float4> _ReblurNativeSpecular;
+RWTexture2D<float4> _ReblurResolvedDiffuse;
+RWTexture2D<float4> _ReblurResolvedSpecular;
+
+static const float NRD_SKY_VIEW_Z = 1000000.0;
+static const float NRD_DENOISING_RANGE = 500000.0;
+static const float3 NRD_HIT_DISTANCE_PARAMETERS = float3(3.0, 0.1, 20.0);
+
+[numthreads(8, 8, 1)]
+void CSPrepareReblur(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= uint2(_Width, _Height)))
+        return;
+
+    int3 coord = int3(id.xy, 0);
+    float4 guide0 = _Guide0.Load(coord);
+    float4 guide2 = _Guide2.Load(coord);
+    float roughness = saturate(_PrimaryRoughness.Load(coord));
+    float2 hitDistance = _ReblurFirstHitDistance.Load(coord);
+    bool compatible = guide0.w > 0.0 && guide0.w < NRD_DENOISING_RANGE && guide2.z <= 0.0 && _ReblurFrameShadow.Load(coord).a >= 0.0;
+    _ReblurViewDepth[id.xy] = compatible ? guide0.w : NRD_SKY_VIEW_Z;
+    float2 motion = -_Guide1.Load(coord).xy;
+    _ReblurMotion[id.xy] = compatible && IsFiniteFloat2(motion) ? float4(motion, guide2.w, 0.0) : 0.0;
+    _ReblurNormalRoughness[id.xy] = NRD_FrontEnd_PackNormalAndRoughness(guide0.w > 0.0 ? guide0.xyz : float3(0, 0, 1), roughness, 0.0);
+    float diffuseDistance = REBLUR_FrontEnd_GetNormHitDist(hitDistance.x, guide0.w, NRD_HIT_DISTANCE_PARAMETERS, 1.0);
+    float specularDistance = REBLUR_FrontEnd_GetNormHitDist(hitDistance.y, guide0.w, NRD_HIT_DISTANCE_PARAMETERS, roughness);
+    _ReblurDiffuseInput[id.xy] = REBLUR_FrontEnd_PackRadianceAndNormHitDist(_FrameSurfaceSignalSum.Load(coord).rgb, diffuseDistance, true);
+    _ReblurSpecularInput[id.xy] = REBLUR_FrontEnd_PackRadianceAndNormHitDist(_FrameReflectionSignalSum.Load(coord).rgb, specularDistance, true);
+}
+
+[numthreads(8, 8, 1)]
+void CSResolveReblur(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= uint2(_Width, _Height)))
+        return;
+
+    int3 coord = int3(id.xy, 0);
+    float4 diffuse = _ReblurNativeDiffuse.Load(coord);
+    float4 specular = _ReblurNativeSpecular.Load(coord);
+    if (_ReblurDepthInput.Load(coord) < NRD_SKY_VIEW_Z)
+    {
+        diffuse.rgb = REBLUR_BackEnd_UnpackRadianceAndNormHitDist(_ReblurDiffuseOutput.Load(coord)).rgb;
+        specular.rgb = REBLUR_BackEnd_UnpackRadianceAndNormHitDist(_ReblurSpecularOutput.Load(coord)).rgb;
+    }
+    _ReblurResolvedDiffuse[id.xy] = diffuse;
+    _ReblurResolvedSpecular[id.xy] = specular;
+}
+#endif

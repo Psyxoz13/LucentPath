@@ -150,11 +150,15 @@ namespace LucentPath.Rendering
             LucentCameraRenderSettings settings)
         {
             bool debugView = settings.DebugVisualization != LucentPathDebugVisualizationMode.None;
-            bool useRayReconstruction = _streamlineDlssRR.TryResolveRenderPlan(camera, outputWidth, outputHeight, debugView, out var dlssPlan);
+            var denoiserMode = _resources.Asset.ATrousSettings.Mode;
+            bool fullRate = denoiserMode != NativeDenoiserMode.Native;
+            var dlssPlan = DlssRenderPlan.Native(outputWidth, outputHeight);
+            bool useRayReconstruction = !fullRate &&
+                _streamlineDlssRR.TryResolveRenderPlan(camera, outputWidth, outputHeight, debugView, out dlssPlan);
             if (!useRayReconstruction)
             {
                 var streamline = _resources.Asset.StreamlineSettings;
-                dlssPlan = streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
+                dlssPlan = !fullRate && streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
                     ? DlssRenderPlan.Native(outputWidth, outputHeight)
                     : _dlss.ResolveRenderPlan(camera, outputWidth, outputHeight, debugView);
             }
@@ -170,6 +174,21 @@ namespace LucentPath.Rendering
                 dlssPlan.OutputWidth,
                 dlssPlan.OutputHeight,
                 dlssPlan.IsIntegration);
+
+            state.ReblurFirstHitDistance ??= ReblurFrameResources.Allocate(1, 1,
+                UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16_SFloat, "REBLUR Inactive Hit Distance");
+            bool useReblur = denoiserMode == NativeDenoiserMode.Reblur && !debugView && settings.SamplesPerPixel == 1 &&
+                _resources.PrepareReblur.Compute != null && _resources.ResolveReblur.Compute != null && ReblurFrameResources.IsAvailable();
+            if (useReblur)
+            {
+                state.Reblur ??= new ReblurFrameResources(state.Width, state.Height);
+                useReblur = state.Reblur.CanDispatch();
+            }
+            else if (state.Reblur != null)
+            {
+                state.Reblur.Dispose();
+                state.Reblur = null;
+            }
 
             if (dlssPlan.IsIntegration == false)
             {
@@ -209,6 +228,7 @@ namespace LucentPath.Rendering
 
             var lensState = CameraLensState.Resolve(camera);
             var renderSettingsHash = lensState.AppendHash(GetRenderSettingsHash(_resources.Asset, settings));
+            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useReblur ? 2 : (fullRate ? 1 : 0));
 #if UNITY_EDITOR
             int editorCameraHash = GetEditorCameraHash(camera, dlssPlan, lensState);
             int editorInvalidationVersion = EditorRenderInvalidation.Version;
@@ -245,21 +265,20 @@ namespace LucentPath.Rendering
                          previousSettings.ReflectionAtrousIterations != settings.ReflectionAtrousIterations ||
                          previousSettings.TransmissionAtrousIterations != settings.TransmissionAtrousIterations));
 
-                if (resetReason == null && !workBudgetChanged && state.SampleCount >= GetEditorWarmupFrameCount(_resources.Asset))
+                if (resetReason == null && !workBudgetChanged && state.LastEditorPresentationSource != null &&
+                    state.SampleCount >= GetEditorWarmupFrameCount(_resources.Asset))
                 {
-                    RTHandle cachedSource = state.IsLastPresentationUsedDlss && state.DlssOutput != null ? state.DlssOutput : state.Result;
-
                     PresentCameraSource(
                         cmd,
                         camera,
-                        cachedSource,
+                        state.LastEditorPresentationSource,
                         target,
                         isTargetYFlipped,
                         dlssPlan,
                         state.IsLastPresentationUsedDlss,
                         settings);
 
-                    RecordCameraDiagnostics(camera, settings, state.IsLastRayReconstructionActive, state.IsLastPresentationUsedDlss, null);
+                    RecordCameraDiagnostics(camera, settings, state.IsLastRayReconstructionActive, state.IsLastPresentationUsedDlss, useReblur, null);
                     return false;
                 }
             }
@@ -369,7 +388,9 @@ namespace LucentPath.Rendering
                 state.IsValid,
                 useRayReconstruction,
                 dlssPlan.IsIntegration,
-                usePresampledEnvironment);
+                usePresampledEnvironment,
+                fullRate,
+                useReblur);
 
             var groupsX = Mathf.CeilToInt(state.Width / 8f);
             var groupsY = Mathf.CeilToInt(state.Height / 8f);
@@ -404,8 +425,10 @@ namespace LucentPath.Rendering
 
             if (!streamlineRrSucceeded)
             {
+                if (useReblur)
+                    state.Reblur.Prepare(cmd, state, _resources.PrepareReblur, nonJitteredGpuProj, view, resetHistory, groupsX, groupsY);
                 _pathTracingRayGen.DispatchAccumulation(cmd, state, groupsX, groupsY, useRayReconstruction);
-                _denoise.Dispatch(cmd, state, groupsX, groupsY);
+                _denoise.Dispatch(cmd, state, groupsX, groupsY, useReblur ? state.Reblur : null);
             }
 
             if (dlssPlan.IsIntegration && !useRayReconstruction)
@@ -472,9 +495,10 @@ namespace LucentPath.Rendering
             }
 
             PresentCameraSource(cmd, camera, presentationSource, target, isTargetYFlipped, dlssPlan, dlssSucceeded, settings);
-            RecordCameraDiagnostics(camera, settings, streamlineRrSucceeded, dlssSucceeded, resetReason);
+            RecordCameraDiagnostics(camera, settings, streamlineRrSucceeded, dlssSucceeded, useReblur, resetReason);
 
             state.LastViewProj = nonJitteredViewProj;
+            state.LastNonJitteredGpuProjection = nonJitteredGpuProj;
             state.LastCameraJitterUv = cameraJitterUv;
             state.LastViewMatrix = view;
             state.LastCameraWorldPos = camera.transform.position;
@@ -486,6 +510,7 @@ namespace LucentPath.Rendering
             state.LastDlssSettingsHash = dlssPlan.SettingsHash;
             state.IsLastPresentationUsedDlss = dlssSucceeded;
 #if UNITY_EDITOR
+            state.LastEditorPresentationSource = presentationSource;
             state.LastEditorCameraHash = editorCameraHash;
             state.LastEditorInvalidationVersion = editorInvalidationVersion;
 #endif
@@ -502,7 +527,7 @@ namespace LucentPath.Rendering
 #endif
         }
 
-        private void RecordCameraDiagnostics(Camera camera, LucentCameraRenderSettings settings, bool rr, bool dlss, string resetReason)
+        private void RecordCameraDiagnostics(Camera camera, LucentCameraRenderSettings settings, bool rr, bool dlss, bool reblur, string resetReason)
         {
             if (!Debug.isDebugBuild)
                 return;
@@ -510,6 +535,16 @@ namespace LucentPath.Rendering
             var requested = _resources.Asset.StreamlineSettings?.IsRuntimeActive == true ? "DLSS Ray Reconstruction" :
                 _resources.Asset.DlssSettings?.IsRuntimeActive == true ? "DLSS Super Resolution" : "Native";
             var active = rr ? "DLSS Ray Reconstruction" : dlss ? "DLSS Super Resolution" : "Native";
+            var mode = _resources.Asset.ATrousSettings.Mode;
+            if (mode != NativeDenoiserMode.Native)
+            {
+                requested = mode == NativeDenoiserMode.Reblur ? "REBLUR" : "Native Full Rate";
+                active = reblur ? "REBLUR" : "Native Full Rate";
+                if (_resources.Asset.DlssSettings?.IsRuntimeActive == true)
+                    requested += " + DLSS Super Resolution";
+                if (dlss)
+                    active += " + DLSS Super Resolution";
+            }
             LucentPathRenderingDebugger.Record(camera, settings, requested, active, resetReason);
         }
 
@@ -554,6 +589,7 @@ namespace LucentPath.Rendering
                 blitCmd.SetGlobalInt(PipelineShaderProperties.AgxLookProperty, (int)settings.TonemapLook);
                 blitCmd.SetGlobalFloat(PipelineShaderProperties.PresentationFlipYProperty, isTargetYFlipped ? 1f : 0f);
                 bool useFxaa = !dlssSucceeded && camera.cameraType == CameraType.Game &&
+                    _resources.Asset.ATrousSettings.Mode != NativeDenoiserMode.Reblur &&
                     settings.DebugVisualization == LucentPathDebugVisualizationMode.None &&
                     DXRPresentationPass.HasPass(_resources.FxaaMaterial, 0);
                 if (useFxaa)
@@ -853,10 +889,8 @@ namespace LucentPath.Rendering
                     hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapLuminanceFloor);
                     hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapVarianceCutoff);
                     hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapVarianceMinBlend);
-                    hash = HashHelper.AppendHash(hash, recovery.YoungHistoryFrames);
-                    hash = HashHelper.AppendHash(hash, recovery.YoungHistoryRadius);
-                    hash = HashHelper.AppendHash(hash, recovery.YoungHistoryBlend);
-                    hash = HashHelper.AppendHash(hash, recovery.YoungHistoryVarianceBoost);
+                    hash = HashHelper.AppendHash(hash, recovery.HistoryFixRadius);
+                    hash = HashHelper.AppendHash(hash, recovery.RepairVarianceBoost);
                 }
 
                 var atrous = asset.ATrousSettings;

@@ -76,33 +76,14 @@ float ComputeMotionConfidence(float motionPixels)
     return 1.0 - saturate(motionPixels / max(_MotionRejectionStrength, 1e-4));
 }
 
-float ComputeYoungHistoryBoost(float historyLength)
-{
-    float youngFrames = (float)max(_YoungHistoryFrames, 0);
-    if (youngFrames <= 0.0)
-        return 0.0;
-
-    float historyAge = max(historyLength - 1.0, 0.0);
-    return saturate(1.0 - historyAge / youngFrames);
-}
-
-int ComputeYoungHistoryRadius(int baseRadius, float youngHistoryBoost)
-{
-    int youngRadius = clamp(_YoungHistoryRadius, 0, 4);
-    float boostedRadius = lerp((float)baseRadius, (float)max(baseRadius, youngRadius), youngHistoryBoost);
-    return clamp((int)ceil(boostedRadius), 0, 4);
-}
-
-float ComputeYoungHistoryVarianceMultiplier(float recoveryBoost)
+float ComputeRepairVarianceMultiplier(float recoveryBoost)
 {
     return lerp(1.0, max(_YoungHistoryVarianceBoost, 1.0), recoveryBoost);
 }
 
-float ComputeRecoveryBoost(float historyLength, float spatialBlend, float historyConfidence)
+float ComputeRecoveryBoost(float spatialBlend, float historyConfidence)
 {
-    float youngHistoryBoost = ComputeYoungHistoryBoost(historyLength);
-    float lowConfidenceBoost = 1.0 - saturate(historyConfidence);
-    return saturate(max(max(youngHistoryBoost, spatialBlend), lowConfidenceBoost));
+    return saturate(max(spatialBlend, 1.0 - saturate(historyConfidence)));
 }
 
 float ComputeRepairUncertaintyVarianceFloor(
@@ -113,7 +94,7 @@ float ComputeRepairUncertaintyVarianceFloor(
 {
     float luminanceFloor = max(max(repairedLuminance * 0.05, _SpatialBootstrapLuminanceFloor), 1e-4);
     float uncertaintyVariance = max(max(spatialVariance, repairResidual * repairResidual), luminanceFloor * luminanceFloor);
-    return uncertaintyVariance * ComputeYoungHistoryVarianceMultiplier(recoveryBoost);
+    return uncertaintyVariance * ComputeRepairVarianceMultiplier(recoveryBoost);
 }
 
 void PreserveRepairUncertainty(
@@ -136,12 +117,25 @@ void PreserveRepairUncertainty(
     moments.y = moments.x * moments.x + moments.w;
 }
 
-float4 BuildYoungHistoryAtrousSignal(float historyLength, float spatialBlend, float historyConfidence, float variance)
+float4 BuildHistoryRepairSignal(float spatialBlend, float historyConfidence, float variance)
 {
-    float recoveryBoost = ComputeRecoveryBoost(historyLength, spatialBlend, historyConfidence);
-    float youngHistoryRadius = lerp(0.0, (float)clamp(_YoungHistoryRadius, 0, 4), recoveryBoost);
-    float denoiserVariance = max(variance, 0.0) * ComputeYoungHistoryVarianceMultiplier(recoveryBoost);
-    return float4(recoveryBoost, youngHistoryRadius, saturate(spatialBlend), denoiserVariance);
+    float recoveryBoost = ComputeRecoveryBoost(spatialBlend, historyConfidence);
+    float repairRadius = lerp(0.0, (float)clamp(_YoungHistoryRadius, 0, 4), recoveryBoost);
+    float denoiserVariance = max(variance, 0.0) * ComputeRepairVarianceMultiplier(recoveryBoost);
+    return float4(recoveryBoost, repairRadius, 0.0, denoiserVariance);
+}
+
+float4 BuildSurfaceHistoryRepairSignal(
+    uint2 pixel, float4 guide0, float4 guide1, float spatialBlend, float historyConfidence, float variance)
+{
+    float4 repairSignal = BuildHistoryRepairSignal(spatialBlend, historyConfidence, variance);
+    if (_HasValidHistory != 0 && !IsSkyGuide(guide0))
+    {
+        float2 historyUv = GetHistoryUv(GetCurrentUv(pixel), guide1.xy);
+        repairSignal.z = any(historyUv < 0.0) || any(historyUv > 1.0) ? 1.0 : 0.0;
+    }
+
+    return repairSignal;
 }
 
 float ApplyHistoryConfidenceCurve(uint2 pixel, uint signalKind, float confidence)
@@ -477,26 +471,17 @@ struct SpatialNeighborhoodStats
     SpatialSignalVarianceStats transmissionVariance;
 };
 
-bool TryGetSpatialVarianceFallbackParameters(float4 moments, out float youngHistoryBoost, out int radius)
+int GetSpatialVarianceRadius(float4 moments)
 {
-    youngHistoryBoost = ComputeYoungHistoryBoost(moments.z);
-    if (moments.z >= SPATIAL_VARIANCE_HISTORY_LENGTH_THRESHOLD && youngHistoryBoost <= 0.0)
-    {
-        radius = 0;
-        return false;
-    }
-
-    radius = ComputeYoungHistoryRadius(SPATIAL_VARIANCE_RADIUS, youngHistoryBoost);
-    return radius > 0;
+    return moments.z >= SPATIAL_VARIANCE_HISTORY_LENGTH_THRESHOLD ? 0 : SPATIAL_VARIANCE_RADIUS;
 }
 
-void ApplySpatialVarianceFallback(float youngHistoryBoost, float supportWeight, float spatialVariance, inout float4 moments)
+void ApplySpatialVarianceFallback(float supportWeight, float spatialVariance, inout float4 moments)
 {
     if (supportWeight <= 1e-4)
         return;
 
     spatialVariance *= SPATIAL_VARIANCE_HISTORY_LENGTH_THRESHOLD / max(moments.z, 1.0);
-    spatialVariance *= ComputeYoungHistoryVarianceMultiplier(youngHistoryBoost);
     moments.w = spatialVariance;
     moments.y = moments.x * moments.x + moments.w;
 }
@@ -508,7 +493,6 @@ SpatialNeighborhoodStats ComputeSpatialNeighborhoodStats(
     float4 currentGuide0,
     float4 currentGuide1,
     float4 currentGuide2,
-    float surfaceYoungHistoryBoost,
     float surfaceVarianceCenterLuminance,
     int surfaceBootstrapRadius,
     int surfaceVarianceRadius,
@@ -692,7 +676,7 @@ SpatialNeighborhoodStats ComputeSpatialNeighborhoodStats(
             saturate(normalizedVariance / max(_SpatialBootstrapVarianceCutoff, 1e-4)));
 
         result.surfaceBootstrap.blendScale = saturate((surfaceBootstrapWeightSum - 1.0) / max((float)(surfaceBootstrapRadius * surfaceBootstrapRadius * 4), 1.0)) * varianceBlend;
-        result.surfaceBootstrap.variance = spatialVariance * ComputeYoungHistoryVarianceMultiplier(surfaceYoungHistoryBoost);
+        result.surfaceBootstrap.variance = spatialVariance;
         result.surfaceBootstrap.signal = surfaceBootstrapSum / surfaceBootstrapWeightSum;
         result.surfaceBootstrap.signal.a = currentSurface.a;
         result.surfaceBootstrap.shadowSignal = shadowBootstrapSum / surfaceBootstrapWeightSum;
@@ -1359,7 +1343,7 @@ void AccumulateFrameBody(uint3 id)
     {
         float skyHistoryLength = (float)_MaxHistoryLength;
         float skyLuminance = ComputeLuminance(currentSurface.rgb);
-        float4 skyConvergedYoungHistory = BuildYoungHistoryAtrousSignal(skyHistoryLength, 0.0, 1.0, 0.0);
+        float4 skyRepairSignal = BuildHistoryRepairSignal(0.0, 1.0, 0.0);
 
         StoreSignalMoments(PATH_SIGNAL_SURFACE, pixel, float4(skyLuminance, skyLuminance * skyLuminance, skyHistoryLength, 0.0));
         StoreSignalMoments(PATH_SIGNAL_REFLECTION, pixel, float4(0.0, 0.0, skyHistoryLength, 0.0));
@@ -1367,15 +1351,15 @@ void AccumulateFrameBody(uint3 id)
 
 #if defined(LUCENT_ACCUMULATE_SURFACE)
         _SurfaceSignal[pixel] = currentSurface;
-        _SurfaceYoungHistorySignal[pixel] = skyConvergedYoungHistory;
+        _SurfaceYoungHistorySignal[pixel] = skyRepairSignal;
         _ShadowHitMask[pixel] = saturate(_FrameShadowSum.Load(int3(pixel, 0)).r * invSampleCount);
         _Moments[pixel] = float4(skyLuminance, skyLuminance * skyLuminance, skyHistoryLength, 0.0);
 #endif
 #if defined(LUCENT_ACCUMULATE_SPECULAR)
         _ReflectionSignal[pixel] = currentReflection;
         _TransmissionSignal[pixel] = currentTransmission;
-        _ReflectionYoungHistorySignal[pixel] = skyConvergedYoungHistory;
-        _TransmissionYoungHistorySignal[pixel] = skyConvergedYoungHistory;
+        _ReflectionYoungHistorySignal[pixel] = skyRepairSignal;
+        _TransmissionYoungHistorySignal[pixel] = skyRepairSignal;
         _ReflectionShadowHitMask[pixel] = 0.0;
         _TransmissionShadowHitMask[pixel] = 0.0;
 #endif
@@ -1489,19 +1473,13 @@ void AccumulateFrameBody(uint3 id)
     _ShadowHitMask[pixel] = accumulatedShadowMask;
 #endif
 
-    float surfaceYoungHistoryBoost = 0.0;
-    int surfaceVarianceRadius = 0;
-    bool useSurfaceVarianceFallback = TryGetSpatialVarianceFallbackParameters(surfaceMoments, surfaceYoungHistoryBoost, surfaceVarianceRadius);
+    int surfaceVarianceRadius = GetSpatialVarianceRadius(surfaceMoments);
 
-    float reflectionYoungHistoryBoost = 0.0;
-    int reflectionVarianceRadius = 0;
-    bool useReflectionVarianceFallback = TryGetSpatialVarianceFallbackParameters(reflectionMoments, reflectionYoungHistoryBoost, reflectionVarianceRadius);
+    int reflectionVarianceRadius = GetSpatialVarianceRadius(reflectionMoments);
 
-    float transmissionYoungHistoryBoost = 0.0;
-    int transmissionVarianceRadius = 0;
-    bool useTransmissionVarianceFallback = TryGetSpatialVarianceFallbackParameters(transmissionMoments, transmissionYoungHistoryBoost, transmissionVarianceRadius);
+    int transmissionVarianceRadius = GetSpatialVarianceRadius(transmissionMoments);
 
-    int surfaceBootstrapRadius = ComputeYoungHistoryRadius(clamp(_SpatialBootstrapRadius, 0, 3), surfaceYoungHistoryBoost);
+    int surfaceBootstrapRadius = clamp(_SpatialBootstrapRadius, 0, 3);
     float surfaceSpatialBlend = 0.0;
     bool surfaceBootstrapQueued = false;
 
@@ -1514,35 +1492,31 @@ void AccumulateFrameBody(uint3 id)
             currentGuide0,
             currentGuide1,
             currentGuide2,
-            surfaceYoungHistoryBoost,
             surfaceMoments.x,
             surfaceBootstrapRadius,
-            useSurfaceVarianceFallback ? surfaceVarianceRadius : 0,
+            surfaceVarianceRadius,
             currentReflectionGuide0,
             currentReflectionGuide1,
             currentReflectionGuide2,
             reflectionMoments.x,
-            useReflectionVarianceFallback ? reflectionVarianceRadius : 0,
+            reflectionVarianceRadius,
             currentTransmissionGuide0,
             currentTransmissionGuide1,
             currentTransmissionGuide2,
             transmissionMoments.x,
-            useTransmissionVarianceFallback ? transmissionVarianceRadius : 0);
+            transmissionVarianceRadius);
 
         ApplySpatialVarianceFallback(
-            surfaceYoungHistoryBoost,
             spatialNeighborhood.surfaceVariance.supportWeight,
             spatialNeighborhood.surfaceVariance.variance,
             surfaceMoments);
 
         ApplySpatialVarianceFallback(
-            reflectionYoungHistoryBoost,
             spatialNeighborhood.reflectionVariance.supportWeight,
             spatialNeighborhood.reflectionVariance.variance,
             reflectionMoments);
 
         ApplySpatialVarianceFallback(
-            transmissionYoungHistoryBoost,
             spatialNeighborhood.transmissionVariance.supportWeight,
             spatialNeighborhood.transmissionVariance.variance,
             transmissionMoments);
@@ -1552,28 +1526,28 @@ void AccumulateFrameBody(uint3 id)
             ComputeLuminance(accumulatedReflection.rgb),
             0.0,
             reflectionMoments.w,
-            ComputeRecoveryBoost(reflectionMoments.z, 0.0, reflectionHistoryConfidence));
+            ComputeRecoveryBoost(0.0, reflectionHistoryConfidence));
 
         PreserveRepairUncertainty(
             transmissionMoments,
             ComputeLuminance(accumulatedTransmission.rgb),
             0.0,
             transmissionMoments.w,
-            ComputeRecoveryBoost(transmissionMoments.z, 0.0, transmissionHistoryConfidence));
+            ComputeRecoveryBoost(0.0, transmissionHistoryConfidence));
 
         float surfaceSpatialBlendScale = spatialNeighborhood.surfaceBootstrap.blendScale;
         float surfaceSpatialVariance = spatialNeighborhood.surfaceBootstrap.variance;
         float4 spatialSurface = spatialNeighborhood.surfaceBootstrap.signal;
 
         float temporalMissAmount = surfaceHistoryAccepted ? saturate(1.0 - surfaceHistoryConfidence) : 1.0;
-        float surfaceBootstrapBlend = lerp(saturate(_HistoryMissSpatialBlend), saturate(_YoungHistoryBlend), surfaceYoungHistoryBoost);
+        float surfaceBootstrapBlend = saturate(_HistoryMissSpatialBlend);
         surfaceSpatialBlend = surfaceBootstrapBlend * temporalMissAmount * surfaceSpatialBlendScale;
         if (surfaceSpatialBlend > 0.0)
         {
             float preBootstrapLuminance = ComputeLuminance(accumulatedSurface.rgb);
             accumulatedSurface = lerp(accumulatedSurface, spatialSurface, surfaceSpatialBlend);
             float accumulatedLuminance = ComputeLuminance(accumulatedSurface.rgb);
-            float surfaceRecoveryBoost = ComputeRecoveryBoost(surfaceMoments.z, surfaceSpatialBlend, surfaceHistoryConfidence);
+            float surfaceRecoveryBoost = ComputeRecoveryBoost(surfaceSpatialBlend, surfaceHistoryConfidence);
             float repairResidual = abs(accumulatedLuminance - preBootstrapLuminance);
             float variance = max(
                 surfaceMoments.w,
@@ -1595,7 +1569,7 @@ void AccumulateFrameBody(uint3 id)
                 ComputeLuminance(accumulatedSurface.rgb),
                 0.0,
                 surfaceMoments.w,
-                ComputeRecoveryBoost(surfaceMoments.z, 0.0, surfaceHistoryConfidence));
+                ComputeRecoveryBoost(0.0, surfaceHistoryConfidence));
         }
 
         if (surfaceSpatialBlend > 0.0)
@@ -1609,10 +1583,9 @@ void AccumulateFrameBody(uint3 id)
     else
     {
         float temporalMissAmount = surfaceHistoryAccepted ? saturate(1.0 - surfaceHistoryConfidence) : 1.0;
-        float surfaceBootstrapBlend = lerp(saturate(_HistoryMissSpatialBlend), saturate(_YoungHistoryBlend), surfaceYoungHistoryBoost);
+        float surfaceBootstrapBlend = saturate(_HistoryMissSpatialBlend);
         bool surfaceBootstrapMiss = surfaceBootstrapRadius > 0 &&
             (!surfaceHistoryAccepted ||
-             surfaceYoungHistoryBoost > 0.0 ||
              surfaceBootstrapBlend * temporalMissAmount > _BootstrapMissThreshold);
 #if defined(LUCENT_ACCUMULATE_SURFACE)
         uint bootstrapSlot = LucentWaveAppendSlot(_BootstrapDispatchArgs, 7u, surfaceBootstrapMiss);
@@ -1631,7 +1604,7 @@ void AccumulateFrameBody(uint3 id)
                 ComputeLuminance(accumulatedSurface.rgb),
                 0.0,
                 surfaceMoments.w,
-                ComputeRecoveryBoost(surfaceMoments.z, 0.0, surfaceHistoryConfidence));
+                ComputeRecoveryBoost(0.0, surfaceHistoryConfidence));
         }
     }
 
@@ -1645,8 +1618,8 @@ void AccumulateFrameBody(uint3 id)
     _TransmissionShadowHitMask[pixel] = BlendShadowVisibility(_FrameShadowSum.Load(int3(pixel, 0)).b, transmissionHistoryAccepted ? _PrevTransmissionShadowHitMask.Load(int3(transmissionPrevPixel, 0)) : 0.0, transmissionHistoryAccepted, secondaryShadowAlpha);
     _ReflectionSignal[pixel] = accumulatedReflection;
     _TransmissionSignal[pixel] = accumulatedTransmission;
-    _ReflectionYoungHistorySignal[pixel] = BuildYoungHistoryAtrousSignal(reflectionMoments.z, 0.0, reflectionHistoryConfidence, reflectionMoments.w);
-    _TransmissionYoungHistorySignal[pixel] = BuildYoungHistoryAtrousSignal(transmissionMoments.z, 0.0, transmissionHistoryConfidence, transmissionMoments.w);
+    _ReflectionYoungHistorySignal[pixel] = BuildHistoryRepairSignal(0.0, reflectionHistoryConfidence, reflectionMoments.w);
+    _TransmissionYoungHistorySignal[pixel] = BuildHistoryRepairSignal(0.0, transmissionHistoryConfidence, transmissionMoments.w);
 #endif
 #if defined(LUCENT_ACCUMULATE_SURFACE)
     _SurfaceSignal[pixel] = accumulatedSurface;
@@ -1657,7 +1630,8 @@ void AccumulateFrameBody(uint3 id)
     }
     else
     {
-        _SurfaceYoungHistorySignal[pixel] = BuildYoungHistoryAtrousSignal(surfaceMoments.z, surfaceSpatialBlend, surfaceHistoryConfidence, surfaceMoments.w);
+        _SurfaceYoungHistorySignal[pixel] = BuildSurfaceHistoryRepairSignal(
+            pixel, currentGuide0, currentGuide1, surfaceSpatialBlend, surfaceHistoryConfidence, surfaceMoments.w);
         StoreCompositeMoments(pixel, accumulatedSurface, surfaceMoments);
     }
 #endif
@@ -1734,13 +1708,9 @@ void AccumulateSecondaryCompacted(uint2 pixel)
         transmissionPrevPixel,
         true);
 
-    float reflectionYoungHistoryBoost = 0.0;
-    int reflectionVarianceRadius = 0;
-    bool useReflectionVarianceFallback = TryGetSpatialVarianceFallbackParameters(reflectionMoments, reflectionYoungHistoryBoost, reflectionVarianceRadius);
+    int reflectionVarianceRadius = GetSpatialVarianceRadius(reflectionMoments);
 
-    float transmissionYoungHistoryBoost = 0.0;
-    int transmissionVarianceRadius = 0;
-    bool useTransmissionVarianceFallback = TryGetSpatialVarianceFallbackParameters(transmissionMoments, transmissionYoungHistoryBoost, transmissionVarianceRadius);
+    int transmissionVarianceRadius = GetSpatialVarianceRadius(transmissionMoments);
 
     float4 zeroGuide = float4(0.0, 0.0, 0.0, 0.0);
     SpatialNeighborhoodStats spatialNeighborhood = ComputeSpatialNeighborhoodStats(
@@ -1751,28 +1721,25 @@ void AccumulateSecondaryCompacted(uint2 pixel)
         zeroGuide,
         zeroGuide,
         0.0,
-        0.0,
         0,
         0,
         currentReflectionGuide0,
         currentReflectionGuide1,
         currentReflectionGuide2,
         reflectionMoments.x,
-        useReflectionVarianceFallback ? reflectionVarianceRadius : 0,
+        reflectionVarianceRadius,
         currentTransmissionGuide0,
         currentTransmissionGuide1,
         currentTransmissionGuide2,
         transmissionMoments.x,
-        useTransmissionVarianceFallback ? transmissionVarianceRadius : 0);
+        transmissionVarianceRadius);
 
     ApplySpatialVarianceFallback(
-        reflectionYoungHistoryBoost,
         spatialNeighborhood.reflectionVariance.supportWeight,
         spatialNeighborhood.reflectionVariance.variance,
         reflectionMoments);
 
     ApplySpatialVarianceFallback(
-        transmissionYoungHistoryBoost,
         spatialNeighborhood.transmissionVariance.supportWeight,
         spatialNeighborhood.transmissionVariance.variance,
         transmissionMoments);
@@ -1782,14 +1749,14 @@ void AccumulateSecondaryCompacted(uint2 pixel)
         ComputeLuminance(accumulatedReflection.rgb),
         0.0,
         reflectionMoments.w,
-        ComputeRecoveryBoost(reflectionMoments.z, 0.0, reflectionHistoryConfidence));
+        ComputeRecoveryBoost(0.0, reflectionHistoryConfidence));
 
     PreserveRepairUncertainty(
         transmissionMoments,
         ComputeLuminance(accumulatedTransmission.rgb),
         0.0,
         transmissionMoments.w,
-        ComputeRecoveryBoost(transmissionMoments.z, 0.0, transmissionHistoryConfidence));
+        ComputeRecoveryBoost(0.0, transmissionHistoryConfidence));
 
     StoreSignalMoments(PATH_SIGNAL_REFLECTION, pixel, reflectionMoments);
     StoreSignalMoments(PATH_SIGNAL_TRANSMISSION, pixel, transmissionMoments);
@@ -1798,8 +1765,8 @@ void AccumulateSecondaryCompacted(uint2 pixel)
     _TransmissionShadowHitMask[pixel] = BlendShadowVisibility(_FrameShadowSum.Load(int3(pixel, 0)).b, transmissionHistoryAccepted ? _PrevTransmissionShadowHitMask.Load(int3(transmissionPrevPixel, 0)) : 0.0, transmissionHistoryAccepted, secondaryShadowAlpha);
     _ReflectionSignal[pixel] = accumulatedReflection;
     _TransmissionSignal[pixel] = accumulatedTransmission;
-    _ReflectionYoungHistorySignal[pixel] = BuildYoungHistoryAtrousSignal(reflectionMoments.z, 0.0, reflectionHistoryConfidence, reflectionMoments.w);
-    _TransmissionYoungHistorySignal[pixel] = BuildYoungHistoryAtrousSignal(transmissionMoments.z, 0.0, transmissionHistoryConfidence, transmissionMoments.w);
+    _ReflectionYoungHistorySignal[pixel] = BuildHistoryRepairSignal(0.0, reflectionHistoryConfidence, reflectionMoments.w);
+    _TransmissionYoungHistorySignal[pixel] = BuildHistoryRepairSignal(0.0, transmissionHistoryConfidence, transmissionMoments.w);
 }
 #endif
 
@@ -2006,11 +1973,9 @@ void BootstrapSurfaceCompacted(uint2 pixel)
     float4 surfaceMoments = _SurfaceMoments[pixel];
     float surfaceHistoryConfidence = _SurfaceYoungHistorySignal[pixel].z;
 
-    float surfaceYoungHistoryBoost = 0.0;
-    int surfaceVarianceRadius = 0;
-    bool useSurfaceVarianceFallback = TryGetSpatialVarianceFallbackParameters(surfaceMoments, surfaceYoungHistoryBoost, surfaceVarianceRadius);
+    int surfaceVarianceRadius = GetSpatialVarianceRadius(surfaceMoments);
 
-    int surfaceBootstrapRadius = ComputeYoungHistoryRadius(clamp(_SpatialBootstrapRadius, 0, 3), surfaceYoungHistoryBoost);
+    int surfaceBootstrapRadius = clamp(_SpatialBootstrapRadius, 0, 3);
 
     float4 zeroGuide = float4(0.0, 0.0, 0.0, 0.0);
     SpatialNeighborhoodStats spatialNeighborhood = ComputeSpatialNeighborhoodStats(
@@ -2020,10 +1985,9 @@ void BootstrapSurfaceCompacted(uint2 pixel)
         currentGuide0,
         currentGuide1,
         currentGuide2,
-        surfaceYoungHistoryBoost,
         surfaceMoments.x,
         surfaceBootstrapRadius,
-        useSurfaceVarianceFallback ? surfaceVarianceRadius : 0,
+        surfaceVarianceRadius,
         zeroGuide,
         zeroGuide,
         zeroGuide,
@@ -2036,7 +2000,6 @@ void BootstrapSurfaceCompacted(uint2 pixel)
         0);
 
     ApplySpatialVarianceFallback(
-        surfaceYoungHistoryBoost,
         spatialNeighborhood.surfaceVariance.supportWeight,
         spatialNeighborhood.surfaceVariance.variance,
         surfaceMoments);
@@ -2046,14 +2009,14 @@ void BootstrapSurfaceCompacted(uint2 pixel)
     float4 spatialSurface = spatialNeighborhood.surfaceBootstrap.signal;
 
     float temporalMissAmount = saturate(1.0 - surfaceHistoryConfidence);
-    float surfaceBootstrapBlend = lerp(saturate(_HistoryMissSpatialBlend), saturate(_YoungHistoryBlend), surfaceYoungHistoryBoost);
+    float surfaceBootstrapBlend = saturate(_HistoryMissSpatialBlend);
     float surfaceSpatialBlend = surfaceBootstrapBlend * temporalMissAmount * surfaceSpatialBlendScale;
     if (surfaceSpatialBlend > 0.0)
     {
         float preBootstrapLuminance = ComputeLuminance(accumulatedSurface.rgb);
         accumulatedSurface = lerp(accumulatedSurface, spatialSurface, surfaceSpatialBlend);
         float accumulatedLuminance = ComputeLuminance(accumulatedSurface.rgb);
-        float surfaceRecoveryBoost = ComputeRecoveryBoost(surfaceMoments.z, surfaceSpatialBlend, surfaceHistoryConfidence);
+        float surfaceRecoveryBoost = ComputeRecoveryBoost(surfaceSpatialBlend, surfaceHistoryConfidence);
         float repairResidual = abs(accumulatedLuminance - preBootstrapLuminance);
         float variance = max(
             surfaceMoments.w,
@@ -2075,7 +2038,7 @@ void BootstrapSurfaceCompacted(uint2 pixel)
             ComputeLuminance(accumulatedSurface.rgb),
             0.0,
             surfaceMoments.w,
-            ComputeRecoveryBoost(surfaceMoments.z, 0.0, surfaceHistoryConfidence));
+            ComputeRecoveryBoost(0.0, surfaceHistoryConfidence));
     }
 
     if (surfaceSpatialBlend > 0.0)
@@ -2083,7 +2046,8 @@ void BootstrapSurfaceCompacted(uint2 pixel)
 
     StoreSignalMoments(PATH_SIGNAL_SURFACE, pixel, surfaceMoments);
     _SurfaceSignal[pixel] = accumulatedSurface;
-    _SurfaceYoungHistorySignal[pixel] = BuildYoungHistoryAtrousSignal(surfaceMoments.z, surfaceSpatialBlend, surfaceHistoryConfidence, surfaceMoments.w);
+    _SurfaceYoungHistorySignal[pixel] = BuildSurfaceHistoryRepairSignal(
+        pixel, currentGuide0, currentGuide1, surfaceSpatialBlend, surfaceHistoryConfidence, surfaceMoments.w);
     StoreCompositeMoments(pixel, accumulatedSurface, surfaceMoments);
 }
 #endif
