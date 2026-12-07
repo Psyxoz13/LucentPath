@@ -207,25 +207,16 @@ namespace LucentPath.Rendering
             var nonJitteredProj = camera.nonJitteredProjectionMatrix;
             var nonJitteredGpuProj = GL.GetGPUProjectionMatrix(nonJitteredProj, false);
             var nonJitteredViewProj = nonJitteredGpuProj * view;
-            var renderProj = nonJitteredProj;
+            var gpuProj = nonJitteredGpuProj;
             var dlssJitterPixels = Vector2.zero;
 
             if (dlssPlan.IsIntegration && dlssSettings != null && dlssSettings.IsDlssJitterEnabled)
             {
                 dlssJitterPixels = DlssJitter.GetHaltonJitterPixels(_resources.FrameIndex);
-                var dlssJitterDevice = DlssJitter.ToDeviceCoordinates(dlssJitterPixels, dlssPlan.InputWidth, dlssPlan.InputHeight);
-                if (camera.orthographic)
-                {
-                    renderProj.m03 -= dlssJitterDevice.x;
-                    renderProj.m13 -= dlssJitterDevice.y;
-                }
-                else
-                {
-                    renderProj = DlssJitter.ApplyJitterToProjection(nonJitteredProj, dlssJitterPixels, dlssPlan.InputWidth, dlssPlan.InputHeight);
-                }
+                gpuProj = DlssJitter.ApplyJitterToProjection(
+                    nonJitteredGpuProj, dlssJitterPixels, dlssPlan.InputWidth, dlssPlan.InputHeight);
             }
 
-            var gpuProj = GL.GetGPUProjectionMatrix(renderProj, false);
             var viewProj = gpuProj * view;
             var invViewProj = viewProj.inverse;
             var invNonJitteredViewProj = nonJitteredViewProj.inverse;

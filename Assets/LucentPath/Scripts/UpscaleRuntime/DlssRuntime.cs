@@ -369,10 +369,7 @@ namespace LucentPath.Upscale.DLSS
         {
             Vector2 device = ToDeviceCoordinates(jitterPixels, renderWidth, renderHeight, scaleX, scaleY);
 
-            projection.m02 += device.x;
-            projection.m12 += device.y;
-
-            return projection;
+            return Matrix4x4.Translate(new Vector3(device.x, device.y, 0.0f)) * projection;
         }
 
         public static Vector2 ToDeviceCoordinates(Vector2 jitterPixels, int renderWidth, int renderHeight)
