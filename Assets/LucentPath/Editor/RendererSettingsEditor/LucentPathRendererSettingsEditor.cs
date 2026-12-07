@@ -76,6 +76,7 @@ namespace LucentPath.EditorUi.RendererSettings
             {
                 new RenderProfileSection(this),
                 new DlssSuperResolutionSection(this),
+                new FrameGenerationSection(this),
                 new PathTracingSection(this),
                 new TemporalDenoisingSection(this),
                 new ShadersSection(this)

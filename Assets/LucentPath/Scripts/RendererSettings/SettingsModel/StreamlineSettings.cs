@@ -2,6 +2,13 @@ using System;
 
 namespace LucentPath.Rendering.Settings
 {
+    public enum StreamlineReflexMode
+    {
+        Off = 0,
+        On = 1,
+        OnWithBoost = 2
+    }
+
     public enum StreamlineDlssRayReconstructionPreset
     {
         NvidiaDefault = 0,
@@ -13,6 +20,13 @@ namespace LucentPath.Rendering.Settings
     [Serializable]
     public class StreamlineSettings
     {
+        public StreamlineReflexMode ReflexMode = StreamlineReflexMode.On;
+        public StreamlineFrameGenerationMode FrameGeneration = StreamlineFrameGenerationMode.TwoX;
+        public bool IsFrameGenerationEnabled => FrameGeneration != StreamlineFrameGenerationMode.Off;
+
+        public StreamlineReflexMode ResolveReflexMode(bool frameGenerationActive) =>
+            frameGenerationActive && ReflexMode == StreamlineReflexMode.Off ? StreamlineReflexMode.On : ReflexMode;
+
         public bool IsStreamlineActive => IsStreamlineEnabled;
         public bool IsRuntimeActive => IsStreamlineEnabled && IsDlssRayReconstructionEnabled;
 
@@ -75,5 +89,16 @@ namespace LucentPath.Rendering.Settings
             IsColorBuffersHDR = true;
             IsPackedNormalRoughness = true;
         }
+    }
+
+    public enum StreamlineFrameGenerationMode
+    {
+        Off = 0,
+        TwoX = 1,
+        ThreeX = 2,
+        FourX = 3,
+        FiveX = 4,
+        SixX = 5,
+        Dynamic = 6
     }
 }

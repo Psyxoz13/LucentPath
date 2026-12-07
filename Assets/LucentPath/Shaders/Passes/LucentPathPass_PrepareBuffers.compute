@@ -1,4 +1,5 @@
 #pragma kernel CSPrepareBuffers
+#pragma kernel CSPrepareFrameGenerationGuides
 #pragma kernel CSPrepareRayReconstruction
 #pragma kernel CSPrepareReblur LUCENT_REBLUR_KERNEL
 #pragma kernel CSResolveReblur LUCENT_REBLUR_KERNEL
@@ -117,6 +118,18 @@ bool IsFiniteFloat2(float2 value)
 {
     uint2 exponentBits = asuint(value) & 0x7F800000u;
     return all(exponentBits != 0x7F800000u);
+}
+
+[numthreads(8, 8, 1)]
+void CSPrepareFrameGenerationGuides(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_Width || id.y >= (uint)_Height)
+        return;
+
+    int3 coord = int3(id.xy, 0);
+    _MCPreparedDepth[id.xy] = ViewDepthToDeviceDepth(_Guide0.Load(coord).w);
+    float2 motion = ConvertMotion(-_Guide1.Load(coord).xy);
+    _MCPreparedMotionVectors[id.xy] = IsFiniteFloat2(motion) ? motion : 0.0;
 }
 
 [numthreads(8, 8, 1)]

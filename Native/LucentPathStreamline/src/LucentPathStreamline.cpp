@@ -1,4 +1,5 @@
 #include "LucentPathStreamline.h"
+#include "LucentPathFrameGenPresenter.h"
 
 #include <Windows.h>
 #include <d3d12.h>
@@ -7,15 +8,22 @@
 
 #include <sl.h>
 #include <sl_dlss_d.h>
+#include <sl_dlss_g.h>
 #include <sl_helpers.h>
+#include <sl_pcl.h>
+#include <sl_reflex.h>
+#include <sl_security.h>
 
 #include <IUnityGraphics.h>
 #include <IUnityGraphicsD3D12.h>
 #include <IUnityInterface.h>
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <mutex>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,6 +32,32 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
     constexpr int EventEvaluateDlssRR = 1;
+    constexpr int EventFrameGenGuides = 2;
+    constexpr int EventFrameGenHudless = 3;
+    constexpr int EventFrameGenOutput = 4;
+    constexpr int EventFrameGenPresent = 5;
+    constexpr HRESULT FrameGenPresentationTimeout = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    constexpr auto FrameGenStallDuration = std::chrono::milliseconds(500);
+    constexpr uint32_t FrameGenStallLimit = 2;
+    const sl::ViewportHandle _frameGenViewport(0);
+
+    struct FrameGenRequest
+    {
+        uint32_t frameIndex;
+        LucentPathFrameGenMode mode;
+        ComPtr<ID3D12Resource> ui;
+        ComPtr<ID3D12Resource> color;
+        bool inputsReady = false;
+    };
+
+    LucentPathFrameGenPresenter _presenter;
+    HWND _presenterWindow = nullptr;
+    uint32_t _guidesFrame = 0;
+    uint32_t _hudlessFrame = 0;
+    bool _frameGenSupported = false;
+    std::atomic<int> _frameGenStatus{0};
+    std::atomic<uint32_t> _frameGenPresented{0};
+    uint32_t _frameGenStalls = 0;
 
     IUnityInterfaces* g_unity = nullptr;
     IUnityGraphics* g_graphics = nullptr;
@@ -38,6 +72,11 @@ namespace
     bool g_slInitialized = false;
     bool g_deviceSet = false;
     bool g_dlssRrSupported = false;
+    bool _reflexSupported = false;
+    bool _pclSupported = false;
+    HHOOK _pclMessageHook = nullptr;
+    std::atomic<UINT> _pclMessage{0};
+    std::atomic<bool> _pclPingPending{false};
 
     void SetLastError(const char* message)
     {
@@ -108,6 +147,48 @@ namespace
         result.row[2] = { m.m20, m.m21, m.m22, m.m23 };
         result.row[3] = { m.m30, m.m31, m.m32, m.m33 };
         return result;
+    }
+
+    sl::Constants BuildConstants(const LucentPathStreamlineEvaluateDesc& desc)
+    {
+        sl::Constants constants{};
+        constants.cameraViewToClip = ToSlMatrix(desc.cameraViewToClip);
+        constants.clipToCameraView = ToSlMatrix(desc.clipToCameraView);
+        constants.clipToPrevClip = ToSlMatrix(desc.clipToPrevClip);
+        constants.prevClipToClip = ToSlMatrix(desc.prevClipToClip);
+        constants.jitterOffset = { desc.jitterX, desc.jitterY };
+        constants.cameraPinholeOffset = { 0.0f, 0.0f };
+        constants.mvecScale = { desc.motionVectorScaleX, desc.motionVectorScaleY };
+        constants.cameraPos = { desc.cameraPosition[0], desc.cameraPosition[1], desc.cameraPosition[2] };
+        constants.cameraUp = { desc.cameraUp[0], desc.cameraUp[1], desc.cameraUp[2] };
+        constants.cameraRight = { desc.cameraRight[0], desc.cameraRight[1], desc.cameraRight[2] };
+        constants.cameraFwd = { desc.cameraForward[0], desc.cameraForward[1], desc.cameraForward[2] };
+        constants.cameraNear = desc.cameraNear;
+        constants.cameraFar = desc.cameraFar;
+        constants.cameraFOV = desc.cameraFovRadians;
+        constants.cameraAspectRatio = desc.cameraAspectRatio;
+        constants.depthInverted = desc.depthInverted != 0 ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+        constants.cameraMotionIncluded = sl::Boolean::eTrue;
+        constants.motionVectors3D = sl::Boolean::eFalse;
+        constants.reset = desc.resetHistory != 0 ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+        constants.orthographicProjection = desc.orthographic != 0 ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+        constants.motionVectorsDilated = sl::Boolean::eFalse;
+        constants.motionVectorsJittered = sl::Boolean::eFalse;
+        return constants;
+    }
+
+    HWND FindPresenterWindow()
+    {
+        wchar_t value[32]{};
+        const DWORD length = GetEnvironmentVariableW(LucentPathFrameGenHost::PresenterVariable, value, _countof(value));
+        if (!length || length >= _countof(value))
+            return nullptr;
+
+        wchar_t* end = nullptr;
+        HWND window = reinterpret_cast<HWND>(static_cast<UINT_PTR>(std::wcstoull(value, &end, 10)));
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        return end && *end == L'\0' && process == GetCurrentProcessId() ? window : nullptr;
     }
 
     sl::DLSSMode ToDlssMode(int32_t mode)
@@ -203,6 +284,29 @@ namespace
         return true;
     }
 
+    LRESULT CALLBACK OnPclMessage(int code, WPARAM remove, LPARAM data)
+    {
+        if (code == HC_ACTION && remove == PM_REMOVE &&
+            reinterpret_cast<const MSG*>(data)->message == _pclMessage)
+        {
+            _pclPingPending = true;
+        }
+
+        return CallNextHookEx(nullptr, code, remove, data);
+    }
+
+    void ResetReflex()
+    {
+        if (_pclMessageHook)
+            UnhookWindowsHookEx(_pclMessageHook);
+
+        _pclMessageHook = nullptr;
+        _pclMessage = 0;
+        _pclPingPending = false;
+        _pclSupported = false;
+        _reflexSupported = false;
+    }
+
     void FillResource(sl::Resource& resource, void* nativeResource, uint32_t state, uint32_t width, uint32_t height)
     {
         resource = sl::Resource(sl::ResourceType::eTex2d, nativeResource, state);
@@ -224,7 +328,7 @@ namespace
         resources.emplace_back(sl::ResourceType::eTex2d, nativeResource, state);
         resources.back().width = extent.width;
         resources.back().height = extent.height;
-        tags.emplace_back(&resources.back(), type, sl::ResourceLifecycle::eOnlyValidNow, &extent);
+        tags.emplace_back(&resources.back(), type, sl::ResourceLifecycle::eValidUntilEvaluate, &extent);
         return true;
     }
 
@@ -267,28 +371,7 @@ namespace
 
         sl::ViewportHandle viewport(desc.viewportId > 0 ? desc.viewportId : 1);
 
-        sl::Constants constants{};
-        constants.cameraViewToClip = ToSlMatrix(desc.cameraViewToClip);
-        constants.clipToCameraView = ToSlMatrix(desc.clipToCameraView);
-        constants.clipToPrevClip = ToSlMatrix(desc.clipToPrevClip);
-        constants.prevClipToClip = ToSlMatrix(desc.prevClipToClip);
-        constants.jitterOffset = { desc.jitterX, desc.jitterY };
-        constants.mvecScale = { desc.motionVectorScaleX, desc.motionVectorScaleY };
-        constants.cameraPos = { desc.cameraPosition[0], desc.cameraPosition[1], desc.cameraPosition[2] };
-        constants.cameraUp = { desc.cameraUp[0], desc.cameraUp[1], desc.cameraUp[2] };
-        constants.cameraRight = { desc.cameraRight[0], desc.cameraRight[1], desc.cameraRight[2] };
-        constants.cameraFwd = { desc.cameraForward[0], desc.cameraForward[1], desc.cameraForward[2] };
-        constants.cameraNear = desc.cameraNear;
-        constants.cameraFar = desc.cameraFar;
-        constants.cameraFOV = desc.cameraFovRadians;
-        constants.cameraAspectRatio = desc.cameraAspectRatio;
-        constants.depthInverted = desc.depthInverted != 0 ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-        constants.cameraMotionIncluded = sl::Boolean::eTrue;
-        constants.motionVectors3D = sl::Boolean::eFalse;
-        constants.reset = desc.resetHistory != 0 ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-        constants.orthographicProjection = desc.orthographic != 0 ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-        constants.motionVectorsDilated = sl::Boolean::eFalse;
-        constants.motionVectorsJittered = sl::Boolean::eFalse;
+        const auto constants = BuildConstants(desc);
 
         result = slSetConstants(constants, *frameToken, viewport);
         if (result != sl::Result::eOk)
@@ -326,10 +409,11 @@ namespace
         constexpr auto inputState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         constexpr auto outputState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
+        constexpr size_t maxRayReconstructionTags = 10;
         std::vector<sl::Resource> resources;
-        resources.reserve(9);
+        resources.reserve(maxRayReconstructionTags);
         std::vector<sl::ResourceTag> tags;
-        tags.reserve(9);
+        tags.reserve(maxRayReconstructionTags);
 
         AddTag(resources, tags, desc.colorInput, sl::kBufferTypeScalingInputColor, inputExtent, inputState);
         AddTag(resources, tags, desc.colorOutput, sl::kBufferTypeScalingOutputColor, outputExtent, outputState);
@@ -371,8 +455,167 @@ namespace
         return true;
     }
 
+    ComPtr<ID3D12Resource> GetUnityBackBuffer()
+    {
+        ComPtr<ID3D12Resource> color;
+        ComPtr<IDXGISwapChain3> swapChain;
+        IDXGISwapChain* native = g_d3d12->GetSwapChain();
+        if (native && SUCCEEDED(native->QueryInterface(IID_PPV_ARGS(&swapChain))))
+            swapChain->GetBuffer(swapChain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&color));
+
+        return color;
+    }
+
+    bool TagFrameGenInputs(uint32_t frame, ID3D12Resource* first, sl::BufferType firstType,
+        ID3D12Resource* second = nullptr, sl::BufferType secondType = {})
+    {
+        if (!_presenterWindow || !g_deviceSet || !first)
+            return false;
+
+        UnityGraphicsD3D12RecordingState recording{};
+        if (!g_d3d12->CommandRecordingState(&recording) || !recording.commandList)
+            return false;
+
+        sl::FrameToken* token = nullptr;
+        if (slGetNewFrameToken(token, &frame) != sl::Result::eOk)
+            return false;
+
+        auto resources = std::array<sl::Resource, 2>{};
+        auto extents = std::array<sl::Extent, 2>{};
+        auto tags = std::array<sl::ResourceTag, 2>{};
+        ID3D12Resource* textures[] = { first, second };
+        sl::BufferType types[] = { firstType, secondType };
+        const uint32_t count = second ? 2 : 1;
+        constexpr auto state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const auto description = textures[i]->GetDesc();
+            const auto width = static_cast<uint32_t>(description.Width);
+            FillResource(resources[i], textures[i], state, width, description.Height);
+            extents[i] = { 0u, 0u, width, description.Height };
+            tags[i] = sl::ResourceTag(&resources[i], types[i], sl::ResourceLifecycle::eOnlyValidNow, &extents[i]);
+            g_d3d12->RequestResourceState(textures[i], state);
+        }
+
+        return slSetTagForFrame(*token, _frameGenViewport, tags.data(), count, recording.commandList) == sl::Result::eOk;
+    }
+
+    bool CheckFrameGenSupport()
+    {
+        if (_frameGenSupported)
+            return true;
+
+        if (!_presenterWindow || !EnsureD3D12DeviceSet())
+            return false;
+
+        LUID luid = g_d3d12->GetDevice()->GetAdapterLuid();
+        sl::AdapterInfo adapter{};
+        adapter.deviceLUID = reinterpret_cast<uint8_t*>(&luid);
+        adapter.deviceLUIDSizeInBytes = sizeof(luid);
+        bool loaded = false;
+        _frameGenSupported = slIsFeatureSupported(sl::kFeatureDLSS_G, adapter) == sl::Result::eOk &&
+            slIsFeatureLoaded(sl::kFeatureDLSS_G, loaded) == sl::Result::eOk && loaded;
+        return _frameGenSupported;
+    }
+
+    void PrepareFrameGenGuides(const LucentPathStreamlineEvaluateDesc& desc)
+    {
+        if (!CheckFrameGenSupport() || !desc.depth || !desc.motionVectors || desc.frameIndex <= 0)
+            return;
+
+        uint32_t frame = static_cast<uint32_t>(desc.frameIndex);
+        sl::FrameToken* token = nullptr;
+        if (slGetNewFrameToken(token, &frame) == sl::Result::eOk &&
+            slSetConstants(BuildConstants(desc), *token, _frameGenViewport) == sl::Result::eOk &&
+            TagFrameGenInputs(frame, static_cast<ID3D12Resource*>(desc.depth), sl::kBufferTypeDepth,
+                static_cast<ID3D12Resource*>(desc.motionVectors), sl::kBufferTypeMotionVectors))
+            _guidesFrame = frame;
+    }
+
     void UNITY_INTERFACE_API OnRenderEvent(int eventId, void* data)
     {
+        if (eventId == EventFrameGenPresent)
+        {
+            std::unique_ptr<FrameGenRequest> request(static_cast<FrameGenRequest*>(data));
+            if (_frameGenStatus.load() == FrameGenPresentationTimeout)
+                return;
+
+            if (!request || !request->inputsReady)
+            {
+                _frameGenStalls = 0;
+                _presenter.Release();
+                return;
+            }
+
+            ID3D12CommandQueue* queue = g_d3d12->GetCommandQueue();
+            const auto start = std::chrono::steady_clock::now();
+            auto result = queue ? _presenter.Present(_presenterWindow, g_d3d12->GetDevice(), queue,
+                    request->color.Get(), request->frameIndex, request->mode, g_d3d12->GetSyncInterval()) : E_FAIL;
+            if (result == S_OK && std::chrono::steady_clock::now() - start >= FrameGenStallDuration)
+            {
+                if (++_frameGenStalls >= FrameGenStallLimit)
+                    result = FrameGenPresentationTimeout;
+            }
+            else
+                _frameGenStalls = 0;
+
+            _frameGenStatus = result;
+            _frameGenPresented = SUCCEEDED(result) ? _presenter.PresentedFrames() : 0;
+            if (FAILED(result))
+            {
+                _presenter.Release();
+                if (result == FrameGenPresentationTimeout)
+                {
+                    std::lock_guard<std::mutex> lock(g_mutex);
+                    slSetFeatureLoaded(sl::kFeatureDLSS_G, false);
+                    _frameGenSupported = false;
+                }
+            }
+
+            return;
+        }
+
+        if (eventId == EventFrameGenGuides)
+        {
+            std::unique_ptr<LucentPathStreamlineEvaluateDesc> desc(static_cast<LucentPathStreamlineEvaluateDesc*>(data));
+            std::lock_guard<std::mutex> lock(g_mutex);
+            if (desc && _frameGenStatus.load() != FrameGenPresentationTimeout)
+                PrepareFrameGenGuides(*desc);
+            return;
+        }
+
+        if (eventId == EventFrameGenHudless)
+        {
+            const auto frame = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(data));
+            if (frame && frame == _guidesFrame && _frameGenStatus.load() != FrameGenPresentationTimeout)
+            {
+                const auto color = GetUnityBackBuffer();
+                if (TagFrameGenInputs(frame, color.Get(), sl::kBufferTypeHUDLessColor))
+                    _hudlessFrame = frame;
+            }
+            return;
+        }
+
+        if (eventId == EventFrameGenOutput)
+        {
+            auto* request = static_cast<FrameGenRequest*>(data);
+            if (request && _frameGenStatus.load() != FrameGenPresentationTimeout &&
+                request->mode != LucentPathFrameGenMode::Off && request->frameIndex && request->frameIndex == _guidesFrame &&
+                request->frameIndex == _hudlessFrame)
+            {
+                request->color = GetUnityBackBuffer();
+                if (request->color)
+                {
+                    if (!request->ui || TagFrameGenInputs(request->frameIndex, request->ui.Get(), sl::kBufferTypeUIColorAndAlpha))
+                    {
+                        g_d3d12->RequestResourceState(request->color.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+                        request->inputsReady = true;
+                    }
+                }
+            }
+            return;
+        }
+
         if (eventId != EventEvaluateDlssRR)
             return;
 
@@ -406,12 +649,24 @@ namespace
                     config.flags = kUnityD3D12EventConfigFlag_FlushCommandBuffers | kUnityD3D12EventConfigFlag_ModifiesCommandBuffersState;
                     config.ensureActiveRenderTextureIsBound = false;
                     g_d3d12->ConfigureEvent(EventEvaluateDlssRR, &config);
+                    g_d3d12->ConfigureEvent(EventFrameGenGuides, &config);
+                    g_d3d12->ConfigureEvent(EventFrameGenHudless, &config);
+                    g_d3d12->ConfigureEvent(EventFrameGenOutput, &config);
+                    config.graphicsQueueAccess = kUnityD3D12GraphicsQueueAccess_Allow;
+                    config.flags = kUnityD3D12EventConfigFlag_FlushCommandBuffers;
+                    g_d3d12->ConfigureEvent(EventFrameGenPresent, &config);
                 }
             }
         }
         else if (eventType == kUnityGfxDeviceEventShutdown)
         {
             std::lock_guard<std::mutex> lock(g_mutex);
+            _presenter.Release();
+            _frameGenSupported = false;
+            _frameGenStalls = 0;
+            _presenter.ResetCapabilities();
+            _guidesFrame = 0;
+            _hudlessFrame = 0;
             g_deviceSet = false;
             g_dlssRrSupported = false;
             g_d3d12 = nullptr;
@@ -436,6 +691,8 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload()
         g_graphics->UnregisterDeviceEventCallback(OnGraphicsDeviceEvent);
 
     std::lock_guard<std::mutex> lock(g_mutex);
+    _presenter.Release();
+    ResetReflex();
     if (g_slInitialized)
         slShutdown();
 
@@ -453,13 +710,25 @@ LP_STREAMLINE_API int LPStreamline_Initialize(const wchar_t* runtimeDirectory, c
     g_lastError.clear();
 
     if (g_slInitialized)
-        return LPStreamlineStatusOk;
+        return EnsureD3D12DeviceSet() ? LPStreamlineStatusOk : LPStreamlineStatusDeviceUnavailable;
 
     g_runtimeDirectory = runtimeDirectory != nullptr ? runtimeDirectory : L"";
     g_logDirectory = logDirectory != nullptr ? logDirectory : L"";
     g_projectIdUtf8 = WideToUtf8(projectId);
 
-    const sl::Feature features[] = { sl::kFeatureDLSS_RR };
+    _presenterWindow = FindPresenterWindow();
+    if (_presenterWindow)
+    {
+        wchar_t interposerPath[32768]{};
+        const auto interposer = GetModuleHandleW(L"sl.interposer.dll");
+        const DWORD length = interposer ? GetModuleFileNameW(interposer, interposerPath, _countof(interposerPath)) : 0;
+        if (!length || length >= _countof(interposerPath) || !sl::security::verifyEmbeddedSignature(interposerPath))
+        {
+            SetLastError("NVIDIA Streamline interposer signature verification failed.");
+            return LPStreamlineStatusRuntimeLoadFailed;
+        }
+    }
+    const sl::Feature features[] = { sl::kFeatureDLSS_RR, sl::kFeaturePCL, sl::kFeatureReflex, sl::kFeatureDLSS_G };
     const wchar_t* pluginPaths[] = { g_runtimeDirectory.c_str() };
 
     sl::Preferences preferences{};
@@ -477,7 +746,7 @@ LP_STREAMLINE_API int LPStreamline_Initialize(const wchar_t* runtimeDirectory, c
     if (loadDownloadedPlugins != 0)
         preferences.flags |= sl::PreferenceFlags::eLoadDownloadedPlugins;
     preferences.featuresToLoad = features;
-    preferences.numFeaturesToLoad = 1;
+    preferences.numFeaturesToLoad = _presenterWindow ? _countof(features) : _countof(features) - 1;
     preferences.applicationId = applicationId;
     preferences.projectId = g_projectIdUtf8.empty() ? nullptr : g_projectIdUtf8.c_str();
     preferences.engine = sl::EngineType::eUnity;
@@ -492,7 +761,99 @@ LP_STREAMLINE_API int LPStreamline_Initialize(const wchar_t* runtimeDirectory, c
     }
 
     g_slInitialized = true;
-    return RefreshDlssRrSupport() ? LPStreamlineStatusOk : LPStreamlineStatusFeatureUnsupported;
+    return EnsureD3D12DeviceSet() ? LPStreamlineStatusOk : LPStreamlineStatusDeviceUnavailable;
+}
+
+LP_STREAMLINE_API int LPStreamline_ConfigureReflex(int32_t mode)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (mode < 0 || mode > 2 || !EnsureD3D12DeviceSet())
+        return 0;
+
+    LUID luid = g_d3d12->GetDevice()->GetAdapterLuid();
+    sl::AdapterInfo adapter{};
+    adapter.deviceLUID = reinterpret_cast<uint8_t*>(&luid);
+    adapter.deviceLUIDSizeInBytes = sizeof(luid);
+    bool loaded = false;
+    _reflexSupported = slIsFeatureSupported(sl::kFeatureReflex, adapter) == sl::Result::eOk &&
+        slIsFeatureLoaded(sl::kFeatureReflex, loaded) == sl::Result::eOk && loaded;
+    loaded = false;
+    _pclSupported = slIsFeatureSupported(sl::kFeaturePCL, adapter) == sl::Result::eOk &&
+        slIsFeatureLoaded(sl::kFeaturePCL, loaded) == sl::Result::eOk && loaded;
+
+    bool lowLatencyAvailable = false;
+    if (_reflexSupported)
+    {
+        sl::ReflexState state{};
+        sl::ReflexOptions options{};
+        const auto result = slReflexGetState(state);
+        const bool available = result == sl::Result::eOk && state.lowLatencyAvailable;
+        if (available)
+            options.mode = static_cast<sl::ReflexMode>(mode);
+
+        _reflexSupported = slReflexSetOptions(options) == sl::Result::eOk;
+        lowLatencyAvailable = _reflexSupported && available;
+    }
+
+    if (_pclSupported)
+    {
+        sl::PCLState state{};
+        sl::PCLOptions options{};
+        options.idThread = GetCurrentThreadId();
+        if (slPCLSetOptions(options) == sl::Result::eOk && slPCLGetState(state) == sl::Result::eOk)
+        {
+            _pclMessage = state.statsWindowMessage;
+            if (_pclMessage && !_pclMessageHook)
+                _pclMessageHook = SetWindowsHookExW(WH_GETMESSAGE, OnPclMessage, nullptr, options.idThread);
+        }
+    }
+
+    return (lowLatencyAvailable ? 1 : 0) | (_pclSupported ? 2 : 0) | (_pclMessageHook ? 4 : 0);
+}
+
+LP_STREAMLINE_API int LPStreamline_BeginReflexFrame(uint32_t frameIndex)
+{
+    sl::FrameToken* token = nullptr;
+    bool sleep = false;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!g_deviceSet || (!_reflexSupported && !_pclSupported) ||
+            slGetNewFrameToken(token, &frameIndex) != sl::Result::eOk)
+            return 0;
+
+        sleep = _reflexSupported;
+    }
+
+    return !sleep || slReflexSleep(*token) == sl::Result::eOk;
+}
+
+LP_STREAMLINE_API void LPStreamline_SetPclMarker(uint32_t frameIndex, uint32_t marker)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_deviceSet || !_pclSupported || marker > 3)
+        return;
+
+    sl::FrameToken* token = nullptr;
+    if (slGetNewFrameToken(token, &frameIndex) != sl::Result::eOk)
+        return;
+
+    if (marker == 0 && _pclPingPending.exchange(false))
+        slPCLSetMarker(sl::PCLMarker::ePCLatencyPing, *token);
+
+    slPCLSetMarker(static_cast<sl::PCLMarker>(marker), *token);
+}
+
+LP_STREAMLINE_API void* LPStreamline_CreateFrameGenRequest(uint32_t frameIndex, uint32_t mode, void* ui)
+{
+    return new FrameGenRequest{ frameIndex, static_cast<LucentPathFrameGenMode>(mode), static_cast<ID3D12Resource*>(ui), {}, false };
+}
+
+LP_STREAMLINE_API int LPStreamline_GetFrameGenStatus(uint32_t* presentedFrames)
+{
+    if (presentedFrames)
+        *presentedFrames = _frameGenPresented.load();
+
+    return _frameGenStatus.load();
 }
 
 LP_STREAMLINE_API int LPStreamline_IsDlssRayReconstructionSupported()
@@ -505,7 +866,8 @@ LP_STREAMLINE_API int LPStreamline_IsDlssRayReconstructionSupported()
 LP_STREAMLINE_API int LPStreamline_GetRayReconstructionOptimalSize(int32_t mode, int32_t outputWidth, int32_t outputHeight, int32_t* inputWidth, int32_t* inputHeight)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_dlssRrSupported || outputWidth <= 0 || outputHeight <= 0 || inputWidth == nullptr || inputHeight == nullptr)
+    if (outputWidth <= 0 || outputHeight <= 0 || inputWidth == nullptr || inputHeight == nullptr ||
+        (!g_dlssRrSupported && !RefreshDlssRrSupport()))
         return 0;
 
     sl::DLSSDOptions options{};
@@ -574,6 +936,8 @@ LP_STREAMLINE_API int LPStreamline_GetLastEvaluateStatus(char* buffer, int buffe
 LP_STREAMLINE_API void LPStreamline_Shutdown()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
+    _presenter.Release();
+    ResetReflex();
     if (g_slInitialized)
         slShutdown();
 

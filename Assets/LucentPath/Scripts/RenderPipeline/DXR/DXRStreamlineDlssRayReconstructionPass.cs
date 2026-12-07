@@ -228,21 +228,47 @@ namespace LucentPath.Rendering
                 return false;
             }
 
-            var view = camera.worldToCameraMatrix;
-            var clipToPrevClip = state.IsValid ? state.LastViewProj * inverseNonJitteredViewProjection : Matrix4x4.identity;
-            var prevClipToClip = clipToPrevClip.inverse;
-            var transform = camera.transform;
             Vector2 mvecScale = ResolveMotionVectorScale(_resources.Asset.DlssSettings, dlssPlan.InputWidth, dlssPlan.InputHeight);
+            desc = BuildCameraDesc(camera, state, nonJitteredGpuProjection, inverseNonJitteredViewProjection, jitterPixels, resetHistory, mvecScale);
+            desc.FrameIndex = LucentPathReflex.GetReconstructionFrameIndex(camera);
+            desc.ViewportId = LucentPathStreamlineNative.GetViewportId(camera);
+            desc.InputWidth = dlssPlan.InputWidth;
+            desc.InputHeight = dlssPlan.InputHeight;
+            desc.OutputWidth = dlssPlan.OutputWidth;
+            desc.OutputHeight = dlssPlan.OutputHeight;
+            desc.DlssMode = (int)dlssPlan.Quality;
+            desc.ColorInput = colorInput;
+            desc.ColorOutput = colorOutput;
+            desc.Depth = depth;
+            desc.MotionVectors = motion;
+            desc.DiffuseAlbedo = diffuseAlbedo;
+            desc.SpecularAlbedo = specularAlbedo;
+            desc.NormalRoughness = normalRoughness;
+            desc.SpecularHitDistance = specularHitDistance;
+            error = null;
+            return true;
+        }
 
-            desc = new LucentPathStreamlineNative.EvaluateDesc
+        internal void SubmitFrameGenerationGuides(CommandBuffer cmd, Camera camera, CameraState state,
+            Matrix4x4 projection, Matrix4x4 inverseViewProjection, Vector2 jitterPixels, bool resetHistory)
+        {
+            var desc = BuildCameraDesc(camera, state, projection, inverseViewProjection, jitterPixels, resetHistory, Vector2.one);
+            desc.FrameIndex = LucentPathReflex.CurrentFrameIndex;
+            desc.Depth = GetNativeTexturePtr(state.PreparedDepth.rt);
+            desc.MotionVectors = GetNativeTexturePtr(state.PreparedMotionVectors.rt);
+            if (desc.Depth != System.IntPtr.Zero && desc.MotionVectors != System.IntPtr.Zero &&
+                !LucentPathStreamlineNative.IssueFrameGenGuides(cmd, ref desc, out string error))
+                WarnOnce(error);
+        }
+
+        private static LucentPathStreamlineNative.EvaluateDesc BuildCameraDesc(Camera camera, CameraState state,
+            Matrix4x4 projection, Matrix4x4 inverseViewProjection, Vector2 jitterPixels, bool resetHistory, Vector2 mvecScale)
+        {
+            var view = camera.worldToCameraMatrix;
+            var clipToPrevClip = state.IsValid ? state.LastViewProj * inverseViewProjection : Matrix4x4.identity;
+            var transform = camera.transform;
+            return new LucentPathStreamlineNative.EvaluateDesc
             {
-                FrameIndex = LucentPathStreamlineNative.GetNextFrameIndex(),
-                ViewportId = LucentPathStreamlineNative.GetViewportId(camera),
-                InputWidth = dlssPlan.InputWidth,
-                InputHeight = dlssPlan.InputHeight,
-                OutputWidth = dlssPlan.OutputWidth,
-                OutputHeight = dlssPlan.OutputHeight,
-                DlssMode = (int)dlssPlan.Quality,
                 ResetHistory = resetHistory ? 1 : 0,
                 DepthInverted = SystemInfo.usesReversedZBuffer ? 1 : 0,
                 Orthographic = camera.orthographic ? 1 : 0,
@@ -266,26 +292,13 @@ namespace LucentPath.Rendering
                 CameraForwardX = transform.forward.x,
                 CameraForwardY = transform.forward.y,
                 CameraForwardZ = transform.forward.z,
-                ColorInput = colorInput,
-                ColorOutput = colorOutput,
-                Depth = depth,
-                MotionVectors = motion,
-                DiffuseAlbedo = diffuseAlbedo,
-                SpecularAlbedo = specularAlbedo,
-                NormalRoughness = normalRoughness,
-                SpecularMotionVectors = System.IntPtr.Zero,
-                SpecularHitDistance = specularHitDistance,
-                CameraViewToClip = LucentPathStreamlineNative.Matrix4x4Native.From(nonJitteredGpuProjection),
-                ClipToCameraView = LucentPathStreamlineNative.Matrix4x4Native.From(nonJitteredGpuProjection.inverse),
+                CameraViewToClip = LucentPathStreamlineNative.Matrix4x4Native.From(projection),
+                ClipToCameraView = LucentPathStreamlineNative.Matrix4x4Native.From(projection.inverse),
                 ClipToPrevClip = LucentPathStreamlineNative.Matrix4x4Native.From(clipToPrevClip),
-                PrevClipToClip = LucentPathStreamlineNative.Matrix4x4Native.From(prevClipToClip),
+                PrevClipToClip = LucentPathStreamlineNative.Matrix4x4Native.From(clipToPrevClip.inverse),
                 WorldToCameraView = LucentPathStreamlineNative.Matrix4x4Native.From(view),
                 CameraViewToWorld = LucentPathStreamlineNative.Matrix4x4Native.From(view.inverse)
             };
-
-            error = null;
-
-            return true;
         }
 
         private static System.IntPtr GetNativeTexturePtr(RenderTexture texture)

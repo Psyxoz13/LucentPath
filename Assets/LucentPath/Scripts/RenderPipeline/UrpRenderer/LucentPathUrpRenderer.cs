@@ -18,6 +18,13 @@ namespace UnityEngine.Rendering.Universal
         public abstract void BeginFrame();
         public abstract void EndFrame();
         public abstract bool Prepare();
+        public abstract bool IsFrameGenerationHosted { get; }
+        public abstract bool IsFrameGenerationActive { get; }
+        public abstract void RecordFrameGenerationOutput(RenderGraph graph, TextureHandle overlay, bool hudless);
+        protected static bool IsFrameGenerationCamera(UniversalCameraData camera) =>
+            camera.camera.cameraType == CameraType.Game && camera.targetTexture == null &&
+            camera.isLastBaseCamera && camera.resolveFinalTarget && !camera.isHDROutputActive &&
+            camera.renderType == CameraRenderType.Base;
         public abstract void Dispose();
     }
 
@@ -93,6 +100,11 @@ namespace UnityEngine.Rendering.Universal
             DrawRenderGraphGizmos(graph, frameData, resources.cameraColor, resources.cameraDepth, GizmoSubset.PreImageEffects);
 
             RecordCustomRenderGraphPassesInEventRange(graph, RenderPassEvent.BeforeRenderingPostProcessing, RenderPassEvent.AfterRendering);
+            bool hostOutput = _cameraPass.IsFrameGenerationHosted && camera.camera.cameraType == CameraType.Game &&
+                camera.targetTexture == null && camera.isLastBaseCamera && camera.resolveFinalTarget;
+            bool frameGeneration = hostOutput && _cameraPass.IsFrameGenerationActive && !camera.isHDROutputActive &&
+                camera.renderType == CameraRenderType.Base;
+            TextureHandle frameGenOverlay = TextureHandle.nullHandle;
             if (camera.resolveFinalTarget)
             {
                 _overlayUI.Setup(camera);
@@ -109,6 +121,18 @@ namespace UnityEngine.Rendering.Universal
                     _overlayUI.BlitCameraColorToOverlayCompositeBuffer(graph, resources, camera.pixelRect, camera.cameraTargetDescriptor.depthStencilFormat);
 
                 _finalBlit.RecordRenderGraph(graph, frameData);
+                if (frameGeneration)
+                {
+                    _cameraPass.RecordFrameGenerationOutput(graph, TextureHandle.nullHandle, true);
+                    if (camera.rendersOverlayUI)
+                    {
+                        var descriptor = new TextureDesc(camera.cameraTargetDescriptor);
+                        DrawScreenSpaceUIPass.ConfigureOffscreenUITextureDesc(ref descriptor);
+                        frameGenOverlay = graph.CreateTexture(descriptor);
+                        _overlayUI.RenderOffscreen(graph, frameData, camera.cameraTargetDescriptor.depthStencilFormat, frameGenOverlay);
+                    }
+                }
+
                 if (camera.rendersOverlayUI && camera.isLastBaseCamera && !camera.isHDROutputActive)
                 {
                     var color = resources.backBufferColor;
@@ -124,6 +148,8 @@ namespace UnityEngine.Rendering.Universal
             RecordCustomRenderGraphPasses(graph, RenderPassEvent.AfterRendering);
             DrawRenderGraphWireOverlay(graph, frameData, resources.activeColorTexture);
             DrawRenderGraphGizmos(graph, frameData, resources.activeColorTexture, resources.activeDepthTexture, GizmoSubset.PostImageEffects);
+            if (hostOutput)
+                _cameraPass.RecordFrameGenerationOutput(graph, frameGenOverlay, false);
         }
 
         private void ImportOutput(RenderGraph graph, UniversalCameraData camera, UniversalResourceData resources, bool depthOnly)

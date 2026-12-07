@@ -6,12 +6,19 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS OFF)
 
+add_executable(LucentPathFrameGenHost WIN32 src/LucentPathFrameGenHost.cpp)
+target_include_directories(LucentPathFrameGenHost PRIVATE include)
+target_compile_definitions(LucentPathFrameGenHost PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+target_link_libraries(LucentPathFrameGenHost PRIVATE user32)
+install(TARGETS LucentPathFrameGenHost RUNTIME DESTINATION .)
+
 set(STREAMLINE_SDK_ROOT "D:/Programs/NVIDIA STREAMLINE v2.14.16" CACHE PATH "NVIDIA Streamline SDK root")
 set(UNITY_EDITOR_ROOT "E:/UnityProjects/6000.6.9f1/Editor" CACHE PATH "Unity Editor root used for PluginAPI headers")
 set(LUCENTPATH_NATIVE_OUTPUT "${CMAKE_SOURCE_DIR}/../../Assets/LucentPath/Plugins/x86_64" CACHE PATH "Unity native plugin output directory")
 
 add_library(LucentPathStreamline SHARED
     include/LucentPathStreamline.h
+    src/LucentPathFrameGenPresenter.cpp
     src/LucentPathStreamline.cpp
 )
 
@@ -30,6 +37,7 @@ target_link_libraries(LucentPathStreamline PRIVATE
     d3d12
     dxgi
     dxguid
+    user32
     "${STREAMLINE_SDK_ROOT}/lib/x64/sl.interposer.lib"
 )
 

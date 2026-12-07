@@ -16,6 +16,7 @@ namespace LucentPath.Rendering
         public ComputeKernel CheckerboardResolve;
         public ComputeKernel PrepareBuffers;
         public ComputeKernel PrepareRayReconstruction;
+        public ComputeKernel PrepareFrameGenerationGuides;
         public ComputeKernel PrepareReblur;
         public ComputeKernel ResolveReblur;
         public ComputeKernel DecayGuidingField;

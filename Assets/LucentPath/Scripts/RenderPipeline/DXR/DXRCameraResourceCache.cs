@@ -51,7 +51,8 @@ namespace LucentPath.Rendering
             int height,
             int outputWidth,
             int outputHeight,
-            bool allocateDlss)
+            bool allocateDlss,
+            bool allocateFrameGeneration = false)
         {
             width = Mathf.Max(1, width);
             height = Mathf.Max(1, height);
@@ -81,8 +82,11 @@ namespace LucentPath.Rendering
             {
                 if (allocateDlss == false)
                 {
-                    ReleaseDlssTextures(state);
+                    ReleaseDlssTextures(state, !allocateFrameGeneration);
                 }
+
+                if (allocateFrameGeneration)
+                    EnsurePreparedGuides(state, width, height);
 
                 EnsurePathReuseBuffer(state, enablePathReuse ? pixelCount : 0);
                 return;
@@ -333,28 +337,11 @@ namespace LucentPath.Rendering
             state.PrimaryRoughness = CreateCameraTexture(roughnessDesc, $"DXR_PrimaryRoughness_{width}x{height}", FilterMode.Point);
             state.PrevPrimaryRoughness = CreateCameraTexture(roughnessDesc, $"DXR_PrimaryRoughnessPrev_{width}x{height}", FilterMode.Point);
 
+            if (allocateDlss || allocateFrameGeneration)
+                EnsurePreparedGuides(state, width, height);
+
             if (allocateDlss)
             {
-                var preparedDepthDesc = new RenderTextureDescriptor(width, height, GetPreparedDepthFormat(), 0)
-                {
-                    msaaSamples = 1,
-                    depthBufferBits = 0,
-                    enableRandomWrite = true,
-                    sRGB = false,
-                    useMipMap = false,
-                    autoGenerateMips = false
-                };
-
-                var preparedMotionDesc = new RenderTextureDescriptor(width, height, GetPreparedMotionVectorFormat(), 0)
-                {
-                    msaaSamples = 1,
-                    depthBufferBits = 0,
-                    enableRandomWrite = true,
-                    sRGB = false,
-                    useMipMap = false,
-                    autoGenerateMips = false
-                };
-
                 var dlssMaskDesc = new RenderTextureDescriptor(width, height, GetHitMaskFormat(), 0)
                 {
                     msaaSamples = 1,
@@ -374,13 +361,6 @@ namespace LucentPath.Rendering
                     useMipMap = false,
                     autoGenerateMips = false
                 };
-
-                state.PreparedDepth = CreateCameraTexture(preparedDepthDesc, $"DXR_PreparedDepth_{width}x{height}", FilterMode.Point);
-
-                state.PreparedMotionVectors = CreateCameraTexture(
-                    preparedMotionDesc,
-                    $"DXR_PreparedMotionVectors_{width}x{height}",
-                    FilterMode.Point);
 
                 state.DlssTransparencyMask = CreateCameraTexture(dlssMaskDesc, $"DXR_DLSSTransparencyMask_{width}x{height}", FilterMode.Point);
                 state.DlssBiasColorMask = CreateCameraTexture(dlssMaskDesc, $"DXR_DLSSBiasColorMask_{width}x{height}", FilterMode.Point);
@@ -508,53 +488,84 @@ namespace LucentPath.Rendering
             handle = null;
         }
 
-        public void ReleaseDlssTextures(CameraState state)
+        private void EnsurePreparedGuides(CameraState state, int width, int height)
         {
+            if (IsRtHandleValid(state.PreparedDepth, width, height) && IsRtHandleValid(state.PreparedMotionVectors, width, height))
+                return;
+
             ReleaseRtHandle(ref state.PreparedDepth);
             ReleaseRtHandle(ref state.PreparedMotionVectors);
+
+            var preparedDepthDesc = new RenderTextureDescriptor(width, height, GetPreparedDepthFormat(), 0)
+            {
+                msaaSamples = 1,
+                depthBufferBits = 0,
+                enableRandomWrite = true,
+                sRGB = false,
+                useMipMap = false,
+                autoGenerateMips = false
+            };
+
+            var preparedMotionDesc = new RenderTextureDescriptor(width, height, GetPreparedMotionVectorFormat(), 0)
+            {
+                msaaSamples = 1,
+                depthBufferBits = 0,
+                enableRandomWrite = true,
+                sRGB = false,
+                useMipMap = false,
+                autoGenerateMips = false
+            };
+
+            state.PreparedDepth = CreateCameraTexture(preparedDepthDesc, $"DXR_PreparedDepth_{width}x{height}", FilterMode.Point);
+
+            state.PreparedMotionVectors = CreateCameraTexture(
+                preparedMotionDesc,
+                $"DXR_PreparedMotionVectors_{width}x{height}",
+                FilterMode.Point);
+
+        }
+
+        public void ReleaseDlssTextures(CameraState state, bool releaseGuides = true)
+        {
+            if (releaseGuides)
+            {
+                ReleaseRtHandle(ref state.PreparedDepth);
+                ReleaseRtHandle(ref state.PreparedMotionVectors);
+            }
             ReleaseRtHandle(ref state.DlssTransparencyMask);
             ReleaseRtHandle(ref state.DlssBiasColorMask);
             ReleaseRtHandle(ref state.DlssOutput);
         }
 
-        public void Dispose()
+        public void ReleaseDestroyedCameras()
         {
-            foreach (var cameraStatePair in _context.CameraStates)
+            using var pooled = UnityEngine.Pool.ListPool<EntityId>.Get(out var destroyed);
+            foreach (var camera in _context.CameraStates)
             {
-                ReleaseCoreResources(cameraStatePair.Value);
-
-                ReleaseRtHandle(ref cameraStatePair.Value.PreparedDepth);
-                ReleaseRtHandle(ref cameraStatePair.Value.PreparedMotionVectors);
-                ReleaseDlssTextures(cameraStatePair.Value);
-                cameraStatePair.Value.DlssUpscaler.Dispose();
-                ReleaseBuffer(ref cameraStatePair.Value.PathStateBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.PathHitBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.PathDistanceBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.HitGBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.PathFlagsBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.ActivePathIndicesBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.SimplePathIndicesBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.ComplexPathIndicesBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.BootstrapActiveIndicesBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.DeltaReflectionPrimaryHitsBuffer);
-                ReleaseBuffer(ref cameraStatePair.Value.RadianceCacheBuffer);
-
-                if (cameraStatePair.Value.DispatchArgsBuffer != null)
-                {
-                    cameraStatePair.Value.DispatchArgsBuffer.Release();
-
-                    cameraStatePair.Value.DispatchArgsBuffer = null;
-                }
-
-                if (cameraStatePair.Value.DeltaReflectionArgsBuffer != null)
-                {
-                    cameraStatePair.Value.DeltaReflectionArgsBuffer.Release();
-
-                    cameraStatePair.Value.DeltaReflectionArgsBuffer = null;
-                }
+                if (Resources.EntityIdToObject(camera.Key) == null)
+                    destroyed.Add(camera.Key);
             }
 
+            foreach (var cameraId in destroyed)
+            {
+                ReleaseCameraState(_context.CameraStates[cameraId]);
+                _context.CameraStates.Remove(cameraId);
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var state in _context.CameraStates.Values)
+                ReleaseCameraState(state);
+
             _context.CameraStates.Clear();
+        }
+
+        private void ReleaseCameraState(CameraState state)
+        {
+            ReleaseCoreResources(state);
+            ReleaseDlssTextures(state);
+            state.DlssUpscaler.Dispose();
         }
 
         private int ResolveRadianceCacheSlotCount()

@@ -2,6 +2,9 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
+using LucentPath.Streamline;
+using LucentPath.Rendering.Settings;
+using System;
 
 namespace LucentPath.Rendering
 {
@@ -18,6 +21,15 @@ namespace LucentPath.Rendering
             public CullingResults CullingResults;
             public TextureHandle Target;
             public LucentCameraRenderSettings Settings;
+            public bool IsPresentationCamera;
+        }
+
+        private sealed class FrameGenPassData
+        {
+            public TextureHandle Overlay;
+            public bool IsHudless;
+            public StreamlineFrameGenerationMode Mode;
+            public int FrameIndex;
         }
 
         internal LucentPathRenderPass(LucentPathRendererSettings settings)
@@ -46,12 +58,44 @@ namespace LucentPath.Rendering
             }
 
             _renderer = new LucentPathRenderer(_settings);
+            LucentPathReflex.Attach(_settings);
             return true;
         }
 
         public override void BeginFrame() => _renderer?.BeginFrame();
 
         public override void EndFrame() => _renderer?.EndFrame();
+
+        public override bool IsFrameGenerationHosted => LucentPathFrameGeneration.IsHosted;
+
+        public override bool IsFrameGenerationActive => LucentPathFrameGeneration.IsActive(_settings?.StreamlineSettings);
+
+        public override void RecordFrameGenerationOutput(RenderGraph graph, TextureHandle overlay, bool hudless)
+        {
+            using var builder = graph.AddUnsafePass<FrameGenPassData>(
+                hudless ? "DLSS-G HUD-less color" : "DLSS-G presentation", out var passData);
+            passData.Overlay = overlay;
+            passData.IsHudless = hudless;
+            passData.Mode = LucentPathFrameGeneration.GetMode(_settings?.StreamlineSettings);
+            passData.FrameIndex = LucentPathReflex.CurrentFrameIndex;
+            if (overlay.IsValid())
+                builder.UseTexture(overlay, AccessFlags.Read);
+            builder.AllowPassCulling(false);
+            builder.AllowGlobalStateModification(true);
+            builder.SetRenderFunc(static (FrameGenPassData data, UnsafeGraphContext context) =>
+            {
+                var cmd = CommandBufferHelpers.GetNativeCommandBuffer(context.cmd);
+                if (data.IsHudless)
+                    LucentPathStreamlineNative.IssueFrameGenHudless(cmd, Math.Max(0, data.FrameIndex));
+                else
+                {
+                    RTHandle overlayTarget = data.Overlay.IsValid() ? data.Overlay : null;
+                    var texture = overlayTarget?.rt;
+                    LucentPathStreamlineNative.IssueFrameGenPresent(cmd, data.FrameIndex, data.Mode,
+                        texture != null ? texture.GetNativeTexturePtr() : IntPtr.Zero);
+                }
+            });
+        }
 
         public override void Dispose()
         {
@@ -79,6 +123,7 @@ namespace LucentPath.Rendering
                 passData.CullingResults = renderingData.cullResults;
                 passData.Target = resourceData.activeColorTexture;
                 passData.Settings = _renderer.ResolveCameraSettings(cameraData.camera, VolumeManager.instance.stack);
+                passData.IsPresentationCamera = IsFrameGenerationCamera(cameraData);
 
                 builder.UseTexture(passData.Target, AccessFlags.WriteAll);
                 builder.AllowPassCulling(false);
@@ -100,7 +145,8 @@ namespace LucentPath.Rendering
                 data.CameraData.IsHandleYFlipped(target),
                 descriptor.width,
                 descriptor.height,
-                data.Settings);
+                data.Settings,
+                data.IsPresentationCamera);
         }
     }
 }

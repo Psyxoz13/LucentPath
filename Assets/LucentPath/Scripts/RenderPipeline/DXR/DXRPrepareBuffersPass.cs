@@ -61,6 +61,17 @@ namespace LucentPath.Rendering
             DXRKernelLibrary.DispatchCompute(cmd, pass, groupsX, groupsY);
         }
 
+        public bool DispatchFrameGenerationGuides(CommandBuffer cmd, CameraState state, Matrix4x4 gpuProjection, int groupsX, int groupsY)
+        {
+            var pass = _resources.PrepareFrameGenerationGuides;
+            if (pass.Compute == null || state.PreparedDepth == null || state.PreparedMotionVectors == null)
+                return false;
+
+            BindDepthAndMotion(cmd, state, pass, gpuProjection, (int)LucentPathDlssMotionVectorSpace.NormalizedDeviceCoordinates);
+            DXRKernelLibrary.DispatchCompute(cmd, pass, groupsX, groupsY);
+            return true;
+        }
+
         private static void BindDepthAndMotion(CommandBuffer cmd, CameraState state, ComputeKernel pass, Matrix4x4 gpuProjection, int motionVectorSpace)
         {
             var compute = pass.Compute;

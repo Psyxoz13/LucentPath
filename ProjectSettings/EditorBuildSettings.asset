@@ -6,8 +6,11 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/Car.unity
-    guid: 7d3d408a3b989f042a20ce1966352c65
+    path: Assets/Scenes/ShaderWarmup.unity
+    guid: 75a67e8fbcd05854fbc179bfa544d91a
+  - enabled: 1
+    path: Assets/Scenes/Kitchen.unity
+    guid: bfd6fc9224e18054aa844bb230063057
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

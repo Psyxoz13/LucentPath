@@ -11,7 +11,7 @@ namespace LucentPath.EditorUi.RendererSettings
                 "Controls Streamline plugin discovery, log output, and official initialization flags used by the native bridge.")
         { }
 
-        public override bool ShouldDraw(RendererSettingsEditorContext context) => Asset?.StreamlineSettings?.IsRuntimeActive == true;
+        public override bool ShouldDraw(RendererSettingsEditorContext context) => Asset?.StreamlineSettings != null;
 
         public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
         {
@@ -22,41 +22,25 @@ namespace LucentPath.EditorUi.RendererSettings
                 return;
             }
 
-            RegisterConditionalElement(
-                AddTextField(parent, "Runtime Directory", () => settings.RuntimeDirectory, value => settings.RuntimeDirectory = value,
-                "Directory containing sl.interposer.dll, sl.common.dll, sl.dlss_d.dll, and nvngx_dlssd.dll. Relative paths are resolved from the Unity project root by the managed bridge."),
-                () => settings.IsStreamlineActive);
+            AddTextField(parent, "Runtime Directory", () => settings.RuntimeDirectory, value => settings.RuntimeDirectory = value,
+                "Directory containing the Streamline runtime DLLs. Relative paths resolve from the project root.");
 
-            RegisterConditionalElement(AddTextField(parent, "Log Directory", () => settings.LogDirectory, value => settings.LogDirectory = value,
-                "Directory where Streamline writes sl.log and NGX diagnostic files."),
-                () => settings.IsStreamlineActive);
+            AddTextField(parent, "Log Directory", () => settings.LogDirectory, value => settings.LogDirectory = value,
+                "Directory where Streamline writes sl.log and NGX diagnostic files.");
 
-            RegisterConditionalElement(
-                AddTextField(parent, "NGX Application ID", () => settings.ApplicationId, value => settings.ApplicationId = value,
-                "Optional numeric ID assigned by NVIDIA. An empty field uses the Unity project GUID."),
-                () => settings.IsStreamlineActive);
+            AddTextField(parent, "NGX Application ID", () => settings.ApplicationId, value => settings.ApplicationId = value,
+                "Optional numeric ID assigned by NVIDIA. An empty field uses the Unity project GUID.");
 
-            RegisterConditionalElement(AddTextField(parent, "NGX Project ID", () => settings.ProjectId, value => settings.ProjectId = value,
-                "Optional project GUID override for NGX. An empty field uses the Unity project GUID."),
-                () => settings.IsStreamlineActive);
+            AddTextField(parent, "NGX Project ID", () => settings.ProjectId, value => settings.ProjectId = value,
+                "Optional project GUID override for NGX. An empty field uses the Unity project GUID.");
 
-            RegisterConditionalElement(
-                AddToggleField(
-                    parent,
-                    "Load Downloaded Plugins",
-                    () => settings.IsLoadDownloadedPlugins,
-                    value => settings.IsLoadDownloadedPlugins = value,
-                    "Allows Streamline to load downloaded NVIDIA plugin updates when available."),
-                () => settings.IsStreamlineActive);
+            AddToggleField(parent, "Load Downloaded Plugins",
+                () => settings.IsLoadDownloadedPlugins, value => settings.IsLoadDownloadedPlugins = value,
+                "Allows Streamline to load downloaded NVIDIA plugin updates when available.");
 
-            RegisterConditionalElement(
-                AddToggleField(
-                    parent,
-                    "Allow OTA Updates",
-                    () => settings.IsOverTheAirUpdatesAllowed,
-                    value => settings.IsOverTheAirUpdatesAllowed = value,
-                    "Allows Streamline OTA plugin/model updates according to NVIDIA guidance."),
-                () => settings.IsStreamlineActive);
+            AddToggleField(parent, "Allow OTA Updates",
+                () => settings.IsOverTheAirUpdatesAllowed, value => settings.IsOverTheAirUpdatesAllowed = value,
+                "Allows Streamline OTA plugin/model updates according to NVIDIA guidance.");
         }
     }
 }

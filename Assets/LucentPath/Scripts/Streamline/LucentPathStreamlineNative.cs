@@ -13,10 +13,18 @@ namespace LucentPath.Streamline
     {
         private const string NativePluginName = "LucentPathStreamline";
         private const int EvaluateDlssRrEventId = 1;
+        private const int FrameGenGuidesEventId = 2;
+        private const int FrameGenHudlessEventId = 3;
+        private const int FrameGenOutputEventId = 4;
+        private const int FrameGenPresentEventId = 5;
         private static readonly Dictionary<EntityId, int> _viewports = new();
         private static readonly SortedSet<int> _availableViewports = new();
         private static int _nextViewportId;
+#if UNITY_EDITOR
         private static int _nextFrameIndex;
+#else
+        private static int _nextFrameIndex = 1;
+#endif
 #if UNITY_EDITOR
         private const string FrameReservationKey = "LucentPath.Streamline.FrameReservation";
         private const int FrameReservationSize = 4096;
@@ -328,6 +336,28 @@ namespace LucentPath.Streamline
         }
 
         public static bool IssueEvaluateDlssRayReconstructionEvent(CommandBuffer cmd, ref EvaluateDesc desc, out string error)
+            => IssueEvaluateEvent(cmd, ref desc, EvaluateDlssRrEventId, out error);
+
+        internal static bool IssueFrameGenGuides(CommandBuffer cmd, ref EvaluateDesc desc, out string error)
+            => IssueEvaluateEvent(cmd, ref desc, FrameGenGuidesEventId, out error);
+
+        internal static void IssueFrameGenHudless(CommandBuffer cmd, int frameIndex)
+        {
+            cmd.IssuePluginEventAndData(LPStreamline_GetRenderEventFunc(), FrameGenHudlessEventId, (IntPtr)frameIndex);
+        }
+
+        internal static void IssueFrameGenPresent(CommandBuffer cmd, int frameIndex, StreamlineFrameGenerationMode mode, IntPtr ui)
+        {
+            IntPtr renderEvent = LPStreamline_GetRenderEventFunc();
+            IntPtr request = LPStreamline_CreateFrameGenRequest((uint)Math.Max(frameIndex, 0), (uint)mode, ui);
+            cmd.IssuePluginEventAndData(renderEvent, FrameGenOutputEventId, request);
+            cmd.IssuePluginEventAndData(renderEvent, FrameGenPresentEventId, request);
+        }
+
+        [DllImport(NativePluginName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr LPStreamline_CreateFrameGenRequest(uint frameIndex, uint mode, IntPtr ui);
+
+        private static bool IssueEvaluateEvent(CommandBuffer cmd, ref EvaluateDesc desc, int eventId, out string error)
         {
             if (cmd == null)
             {
@@ -360,7 +390,7 @@ namespace LucentPath.Streamline
                     return false;
                 }
 
-                cmd.IssuePluginEventAndData(renderEvent, EvaluateDlssRrEventId, request);
+                cmd.IssuePluginEventAndData(renderEvent, eventId, request);
 
                 error = null;
 

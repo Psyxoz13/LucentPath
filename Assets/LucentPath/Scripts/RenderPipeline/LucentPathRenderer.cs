@@ -1,4 +1,5 @@
 using LucentPath.Rendering.Settings;
+using LucentPath.Streamline;
 using LucentPath.Tools;
 using LucentPath.Upscale.DLSS;
 using System;
@@ -83,6 +84,7 @@ namespace LucentPath.Rendering
 
         public void BeginFrame()
         {
+            _cameraResources.ReleaseDestroyedCameras();
             _kernels.Refresh();
             EnsureSobolMatricesBuffer();
         }
@@ -125,7 +127,8 @@ namespace LucentPath.Rendering
             bool isTargetYFlipped,
             int outputWidth,
             int outputHeight,
-            LucentCameraRenderSettings settings)
+            LucentCameraRenderSettings settings,
+            bool isFrameGenerationCamera = false)
         {
             if (_resources.SobolMatricesBuffer == null)
             {
@@ -135,7 +138,7 @@ namespace LucentPath.Rendering
 #if UNITY_EDITOR
             _isEditorWarmupRequested |= TryRenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped, outputWidth, outputHeight, settings);
 #else
-            TryRenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped, outputWidth, outputHeight, settings);
+            TryRenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped, outputWidth, outputHeight, settings, isFrameGenerationCamera);
 #endif
         }
 
@@ -147,7 +150,8 @@ namespace LucentPath.Rendering
             bool isTargetYFlipped,
             int outputWidth,
             int outputHeight,
-            LucentCameraRenderSettings settings)
+            LucentCameraRenderSettings settings,
+            bool isFrameGenerationCamera = false)
         {
             bool debugView = settings.DebugVisualization != LucentPathDebugVisualizationMode.None;
             var denoiserMode = _resources.Asset.ATrousSettings.Mode;
@@ -164,6 +168,8 @@ namespace LucentPath.Rendering
             }
 
             var state = _cameraResources.GetCameraState(camera);
+            bool useFrameGeneration = isFrameGenerationCamera && !debugView &&
+                LucentPathFrameGeneration.IsActive(_resources.Asset.StreamlineSettings);
             var previousSettings = state.FrameSettings;
             state.FrameSettings = settings;
 
@@ -173,7 +179,8 @@ namespace LucentPath.Rendering
                 dlssPlan.InputHeight,
                 dlssPlan.OutputWidth,
                 dlssPlan.OutputHeight,
-                dlssPlan.IsIntegration);
+                dlssPlan.IsIntegration,
+                useFrameGeneration);
 
             state.ReblurFirstHitDistance ??= ReblurFrameResources.Allocate(1, 1,
                 UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16_SFloat, "REBLUR Inactive Hit Distance");
@@ -492,6 +499,13 @@ namespace LucentPath.Rendering
 
                     presentationSource = state.FilterPing;
                 }
+            }
+
+            if (useFrameGeneration && LucentPathReflex.CurrentFrameIndex > 0 &&
+                _prepareBuffers.DispatchFrameGenerationGuides(cmd, state, gpuProj, groupsX, groupsY))
+            {
+                _streamlineDlssRR.SubmitFrameGenerationGuides(cmd, camera, state, nonJitteredGpuProj,
+                    invNonJitteredViewProj, dlssJitterPixels, resetHistory);
             }
 
             PresentCameraSource(cmd, camera, presentationSource, target, isTargetYFlipped, dlssPlan, dlssSucceeded, settings);

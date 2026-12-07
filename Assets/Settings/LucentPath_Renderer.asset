@@ -40,7 +40,7 @@ MonoBehaviour:
   FxaaShader: {fileID: 4800000, guid: db4c1057661b423c9a1c952c77de53fd, type: 3}
   BloomShader: {fileID: 4800000, guid: 7d017dfa7245498cadf919d37062e3d6, type: 3}
   DlssSettings:
-    Quality: 0
+    Quality: 2
     IsSceneViewAllowed: 1
     IsDisableWhenDebugViewIsEnabled: 1
     IsFallbackToNativeWhenUnavailable: 0
@@ -72,6 +72,8 @@ MonoBehaviour:
     MotionVectorScaleY: 1
     ProjectId: 123
   StreamlineSettings:
+    ReflexMode: 2
+    FrameGeneration: 2
     IsStreamlineEnabled: 0
     IsDlssRayReconstructionEnabled: 0
     IsSceneViewAllowed: 1
@@ -104,7 +106,7 @@ MonoBehaviour:
     RussianRouletteStart: 2
     IsEnvironmentNee: 1
     LightNeeRisCandidates: 1
-    IsEmissiveSurfelNee: 1
+    IsEmissiveSurfelNee: 0
     EmissiveSurfelNeeMaxCandidates: 8
     IsSkyObjectLighting: 1
     MaxLights: 32
@@ -150,10 +152,11 @@ MonoBehaviour:
     HistoryFixRadius: 3
     RepairVarianceBoost: 3
   ATrousSettings:
+    Mode: 0
     AtrousIterations: 5
-    SurfaceAtrousIterations: 3
-    ReflectionAtrousIterations: 3
-    TransmissionAtrousIterations: 3
+    SurfaceAtrousIterations: 5
+    ReflectionAtrousIterations: 5
+    TransmissionAtrousIterations: 5
     AtrousDepthPhi: 10
     AtrousNormalPhi: 32
     ReflectionPrePassRadius: 50

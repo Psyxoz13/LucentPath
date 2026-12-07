@@ -93,6 +93,11 @@ struct LucentPathStreamlineEvaluateDesc
 
 LP_STREAMLINE_API int LPStreamline_Initialize(const wchar_t* runtimeDirectory, const wchar_t* logDirectory, uint32_t applicationId, const wchar_t* projectId, int32_t loadDownloadedPlugins, int32_t allowOverTheAirUpdates);
 LP_STREAMLINE_API int LPStreamline_IsDlssRayReconstructionSupported();
+LP_STREAMLINE_API int LPStreamline_ConfigureReflex(int32_t mode);
+LP_STREAMLINE_API int LPStreamline_BeginReflexFrame(uint32_t frameIndex);
+LP_STREAMLINE_API void LPStreamline_SetPclMarker(uint32_t frameIndex, uint32_t marker);
+LP_STREAMLINE_API void* LPStreamline_CreateFrameGenRequest(uint32_t frameIndex, uint32_t mode, void* ui);
+LP_STREAMLINE_API int LPStreamline_GetFrameGenStatus(uint32_t* presentedFrames);
 LP_STREAMLINE_API int LPStreamline_GetRayReconstructionOptimalSize(int32_t mode, int32_t outputWidth, int32_t outputHeight, int32_t* inputWidth, int32_t* inputHeight);
 LP_STREAMLINE_API void* LPStreamline_CreateEvaluateRequest(const LucentPathStreamlineEvaluateDesc* desc);
 LP_STREAMLINE_API void LPStreamline_DestroyEvaluateRequest(void* request);

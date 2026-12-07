@@ -55,6 +55,7 @@ namespace LucentPath.Rendering
             _pipelineResources.PrepareBuffers = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare Buffers", "CSPrepareBuffers");
 
             _pipelineResources.PrepareRayReconstruction = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare Ray Reconstruction", "CSPrepareRayReconstruction");
+            _pipelineResources.PrepareFrameGenerationGuides = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Frame Generation Guides", "CSPrepareFrameGenerationGuides");
             _pipelineResources.PrepareReblur = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Prepare REBLUR", "CSPrepareReblur");
             _pipelineResources.ResolveReblur = FindKernel(_pipelineResources.Asset.PrepareBuffersCompute, "Resolve REBLUR", "CSResolveReblur");
 
