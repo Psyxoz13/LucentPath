@@ -185,6 +185,7 @@ MonoBehaviour:
     FullRateHistoryFrames: 16
   TaaSettings:
     IsEnabled: 1
+    IsProjectionJitterEnabled: 1
     Feedback: 0.95
   SamplerSettings:
     _mode: 2

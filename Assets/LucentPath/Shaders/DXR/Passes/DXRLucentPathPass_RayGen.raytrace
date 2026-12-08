@@ -482,6 +482,29 @@ void DxrWritePrimaryGuides(uint2 pixelIndex, Ray primaryRay, RayPayload primaryP
     _PrimaryRoughness[pixelIndex] = primaryRoughness;
 }
 
+int _WriteStableTaaGuide;
+float4x4 _InvNonJitteredViewProjMatrix;
+RWTexture2D<float4> _StableTaaGuide;
+
+void DxrWriteStableTaaGuide(uint2 pixel)
+{
+    float2 uv = (float2(pixel) + 0.5) / float2(_Width, _Height);
+    Ray ray = GenerateCameraRayFromUv(uv, _InvNonJitteredViewProjMatrix);
+    RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
+    if (GetRayPayloadHit(payload) == 0u)
+    {
+        _StableTaaGuide[pixel] = DxrMakeSkyGuide(uv, ray).guide1;
+        return;
+    }
+
+    GpuSurfaceHit hit = UnpackHitPayload(payload, ray.origin, ray.direction);
+    float3 position = GetSurfaceHitPosition(hit);
+    float3 prevPosition = GetSurfaceHitPreviousPositionValid(hit) ? hit.prevPosition : position;
+    float2 prevUv = DxrSelectValidProjectedUv(DxrProjectWorldToUvWithValidity(prevPosition, _PrevViewProjMatrix));
+    float viewDepth = abs(mul(_ViewMatrix, float4(position, 1.0)).z);
+    _StableTaaGuide[pixel] = float4(uv - prevUv, float(hit.instanceId), viewDepth);
+}
+
 PathState DxrCreateInitialPathState(uint2 pixelIndex, uint pathIndex)
 {
     _PathDistances[pathIndex] = 0.0;
@@ -808,6 +831,9 @@ void RayGenPrimarySample()
 
     if (_WritePrimaryGuides != 0)
     {
+        if (_WriteStableTaaGuide != 0)
+            DxrWriteStableTaaGuide(pixelIndex);
+
         if (_UseFrameCameraJitter != 0 && (_IsOrthographic != 0 || _CameraApertureRadius <= 0.0 || _CameraFocusDistance <= 0.0))
         {
             DxrWritePrimaryGuides(pixelIndex, ray, payload);

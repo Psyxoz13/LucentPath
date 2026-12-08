@@ -24,6 +24,10 @@ namespace LucentPath.EditorUi.RendererSettings
                 () => taaSettings.IsEnabled, value => taaSettings.IsEnabled = value,
                 "Enable final output TAA when DLSS is not active.");
 
+            AddToggleField(parent, "Camera Jitter",
+                () => taaSettings.IsProjectionJitterEnabled, value => taaSettings.IsProjectionJitterEnabled = value,
+                "Use Halton projection jitter and stable TAA motion guides for Native rendering at 1 sample per pixel.");
+
             AddFloatSliderField(parent, "History Feedback",
                 () => taaSettings.Feedback, value => taaSettings.Feedback = value, 0f, .99f,
                 "Blend weight applied to reprojected history. Higher = more stable, more lag. Typical 0.85-0.95.");

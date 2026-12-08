@@ -19,6 +19,8 @@ namespace LucentPath.Rendering
 
         public RTHandle Result;
         public RTHandle PrevResult;
+        public RTHandle StableTaaGuide;
+        public RTHandle PrevStableTaaGuide;
         public RTHandle Moments;
         public RTHandle PrevMoments;
         public RTHandle FilterPing;
@@ -97,6 +99,7 @@ namespace LucentPath.Rendering
         public int LastDlssSettingsHash;
         public bool IsLastPresentationUsedDlss;
         public bool IsLastPresentationUsedTaa;
+        public int StationaryTaaFrameCount;
         public Matrix4x4 LastViewProj;
         public Matrix4x4 LastViewMatrix;
         public Vector3 LastCameraWorldPos;

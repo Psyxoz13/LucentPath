@@ -6,6 +6,7 @@ namespace LucentPath.Rendering.Settings
     public class TaaSettings
     {
         public bool IsEnabled = true;
+        public bool IsProjectionJitterEnabled = true;
         public float Feedback = .9f;
     }
 }

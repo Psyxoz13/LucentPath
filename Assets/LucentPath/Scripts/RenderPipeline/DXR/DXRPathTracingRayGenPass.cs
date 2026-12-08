@@ -55,8 +55,9 @@ namespace LucentPath.Rendering
             Vector3 cameraWorldPos,
             int frameIndex,
             bool hasValidHistory,
-            bool useRayReconstruction,
             bool useFrameCameraJitter,
+            Matrix4x4 invNonJitteredViewProj,
+            bool useWaveNee,
             bool usePresampledEnvironment,
             bool useCheckerboard,
             bool captureReblurDistances)
@@ -77,6 +78,9 @@ namespace LucentPath.Rendering
                 var shadeDispatchStride = shadeGroupsX * 64;
                 var shader = _resources.PathTracingRayGenShader;
 
+                cmd.SetRayTracingIntParam(shader, WriteStableTaaGuideProperty, state.StableTaaGuide != null ? 1 : 0);
+                cmd.SetRayTracingMatrixParam(shader, InvNonJitteredViewProjMatrixProperty, invNonJitteredViewProj);
+                cmd.SetRayTracingTextureParam(shader, StableTaaGuideProperty, (state.StableTaaGuide ?? state.FilterPing).nameID);
                 cmd.SetRayTracingIntParam(shader, "_CaptureReblurDistances", captureReblurDistances ? 1 : 0);
                 cmd.SetRayTracingTextureParam(shader, "_ReblurFirstHitDistance",
                     captureReblurDistances ? state.Reblur.FirstHitDistance.nameID : state.ReblurFirstHitDistance.nameID);
@@ -336,7 +340,7 @@ namespace LucentPath.Rendering
                 if (shadeActive)
                 {
                     var waveNee = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_WAVE_ENVIRONMENT");
-                    cmd.SetKeyword(_resources.ShadeNee.Compute, waveNee, !useRayReconstruction && !useFrameCameraJitter);
+                    cmd.SetKeyword(_resources.ShadeNee.Compute, waveNee, useWaveNee);
                     var singleAnalyticCandidate = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_SINGLE_ANALYTIC");
                     cmd.SetKeyword(_resources.ShadeNee.Compute, singleAnalyticCandidate,
                         _resources.Asset.PathTracingSettings.LightNeeRisCandidates <= 1);

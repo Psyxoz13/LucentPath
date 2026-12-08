@@ -437,8 +437,34 @@ namespace LucentPath.Rendering
             }
         }
 
+        public void EnsureStableTaaGuides(CameraState state, bool useStableTaaGuides)
+        {
+            if (!useStableTaaGuides)
+            {
+                ReleaseRtHandle(ref state.StableTaaGuide);
+                ReleaseRtHandle(ref state.PrevStableTaaGuide);
+                return;
+            }
+
+            if (IsRtHandleValid(state.StableTaaGuide, state.Width, state.Height) &&
+                IsRtHandleValid(state.PrevStableTaaGuide, state.Width, state.Height))
+                return;
+
+            ReleaseRtHandle(ref state.StableTaaGuide);
+            ReleaseRtHandle(ref state.PrevStableTaaGuide);
+            var descriptor = new RenderTextureDescriptor(state.Width, state.Height, GetGuide0Format(), 0)
+            {
+                enableRandomWrite = true,
+                sRGB = false
+            };
+            state.StableTaaGuide = CreateCameraTexture(descriptor, "DXR Stable TAA Guide", FilterMode.Point);
+            state.PrevStableTaaGuide = CreateCameraTexture(descriptor, "DXR Previous Stable TAA Guide", FilterMode.Point);
+            state.IsValid = false;
+        }
+
         public void SwapHistoryBuffers(CameraState state)
         {
+            Swap(ref state.StableTaaGuide, ref state.PrevStableTaaGuide);
             Swap(ref state.Moments, ref state.PrevMoments);
             Swap(ref state.SurfaceFastHistory, ref state.PrevSurfaceFastHistory);
             Swap(ref state.SurfaceSignal.Moments, ref state.SurfaceSignal.PrevMoments);
@@ -827,6 +853,8 @@ namespace LucentPath.Rendering
 
             ReleaseRtHandle(ref state.Result);
             ReleaseRtHandle(ref state.PrevResult);
+            ReleaseRtHandle(ref state.StableTaaGuide);
+            ReleaseRtHandle(ref state.PrevStableTaaGuide);
             ReleaseRtHandle(ref state.Moments);
             ReleaseRtHandle(ref state.PrevMoments);
             ReleaseRtHandle(ref state.PrevSurfaceFastHistory);

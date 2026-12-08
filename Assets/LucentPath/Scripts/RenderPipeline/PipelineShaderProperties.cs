@@ -122,6 +122,13 @@ namespace LucentPath.Rendering
         public static readonly int UseCompactPathsProperty = Shader.PropertyToID("_UseCompactPaths");
         public static readonly int WritePrimaryGuidesProperty = Shader.PropertyToID("_WritePrimaryGuides");
         public static readonly int UseFrameCameraJitterProperty = Shader.PropertyToID("_UseFrameCameraJitter");
+        public static readonly int WriteStableTaaGuideProperty = Shader.PropertyToID("_WriteStableTaaGuide");
+        public static readonly int StableTaaGuideProperty = Shader.PropertyToID("_StableTaaGuide");
+        public static readonly int InvNonJitteredViewProjMatrixProperty = Shader.PropertyToID("_InvNonJitteredViewProjMatrix");
+        public static readonly int TaaHasStableGuideProperty = Shader.PropertyToID("_TaaHasStableGuide");
+        public static readonly int TaaCollectDiagnosticsProperty = Shader.PropertyToID("_TaaCollectDiagnostics");
+        public static readonly int TaaStationaryHistoryFramesProperty = Shader.PropertyToID("_TaaStationaryHistoryFrames");
+        public static readonly int TaaSampledSurfaceGuideProperty = Shader.PropertyToID("_TaaSampledSurfaceGuide");
         public static readonly int CameraJitterUvProperty = Shader.PropertyToID("_CameraJitterUv");
         public static readonly int PrevCameraJitterUvProperty = Shader.PropertyToID("_PrevCameraJitterUv");
         public static readonly int ShadeDispatchStrideProperty = Shader.PropertyToID("_ShadeDispatchStride");
@@ -323,5 +330,7 @@ namespace LucentPath.Rendering
         public static readonly int FxaaInputProperty = Shader.PropertyToID("_LucentFxaaInput");
         public static readonly int FxaaSourceSizeProperty = Shader.PropertyToID("_LucentFxaaSourceSize");
         public const int CompositeTonemapPass = 2;
+        public const int CompositeTaaHistoryPass = 3;
+        public static readonly int TaaShowHistoryClampProperty = Shader.PropertyToID("_TaaShowHistoryClamp");
     }
 }

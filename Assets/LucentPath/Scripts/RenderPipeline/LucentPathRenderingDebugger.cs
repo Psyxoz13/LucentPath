@@ -8,9 +8,18 @@ namespace LucentPath.Rendering
 {
     internal static class LucentPathRenderingDebugger
     {
+        internal enum TaaView
+        {
+            Final,
+            BeforeTaa,
+            HistoryWeight,
+            HistoryClamp
+        }
+
         private sealed class CameraInfo
         {
             public LucentPathDebugVisualizationMode? DebugView;
+            public TaaView TaaInspection;
             public LucentCameraRenderSettings Settings;
             public bool HasRendered;
             public string RequestedReconstruction;
@@ -62,6 +71,17 @@ namespace LucentPath.Rendering
                 getIndex = () => GetDebugView() + 1,
                 setIndex = _ => { }
             });
+            panel.children.Add(new DebugUI.EnumField
+            {
+                displayName = "Native TAA Inspection",
+                enumNames = new[] { new GUIContent("Final"), new GUIContent("Before TAA (jittered)"),
+                    new GUIContent("History Weight"), new GUIContent("History Clamp") },
+                enumValues = new[] { 0, 1, 2, 3 },
+                getter = () => (int)(SelectedInfo?.TaaInspection ?? TaaView.Final),
+                setter = SetTaaInspection,
+                getIndex = () => (int)(SelectedInfo?.TaaInspection ?? TaaView.Final),
+                setIndex = _ => { }
+            });
             AddValue(panel, "Reconstruction Requested", info => info.RequestedReconstruction);
             AddValue(panel, "Reconstruction Active", info => info.ActiveReconstruction);
             AddValue(panel, "Samples Per Pixel", info => info.Settings.SamplesPerPixel);
@@ -81,6 +101,9 @@ namespace LucentPath.Rendering
 
         public static LucentPathDebugVisualizationMode ResolveDebugView(Camera camera, LucentPathDebugVisualizationMode fallback) =>
             Debug.isDebugBuild && camera != null && _cameras.TryGetValue(camera.GetEntityId(), out var info) ? info.DebugView ?? fallback : fallback;
+
+        public static TaaView ResolveTaaView(Camera camera) =>
+            Debug.isDebugBuild && camera != null && _cameras.TryGetValue(camera.GetEntityId(), out var info) ? info.TaaInspection : TaaView.Final;
 
         public static void Record(Camera camera, LucentCameraRenderSettings settings, string requested, string active, string reset)
         {
@@ -108,6 +131,21 @@ namespace LucentPath.Rendering
                 return;
 
             GetCameraInfo(camera).DebugView = value < 0 ? null : (LucentPathDebugVisualizationMode)value;
+            RepaintViews();
+        }
+
+        private static void SetTaaInspection(int value)
+        {
+            var camera = SelectedCamera;
+            if (camera == null)
+                return;
+
+            GetCameraInfo(camera).TaaInspection = (TaaView)value;
+            RepaintViews();
+        }
+
+        private static void RepaintViews()
+        {
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
             UnityEditor.SceneView.RepaintAll();
