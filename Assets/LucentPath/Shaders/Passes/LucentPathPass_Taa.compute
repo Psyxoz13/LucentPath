@@ -31,6 +31,7 @@ Texture2D<float4> _AntiFireflyInput;
 RWTexture2D<float4> _AntiFireflyOutput;
 
 groupshared float _antiFireflyLuma[ANTI_FIREFLY_TILE_SIZE][ANTI_FIREFLY_TILE_SIZE];
+groupshared float _antiFireflyOwner[ANTI_FIREFLY_TILE_SIZE][ANTI_FIREFLY_TILE_SIZE];
 
 float AntiFireflyLuminance(float3 color)
 {
@@ -227,6 +228,7 @@ void CSAntiFirefly(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThr
         int2 local = int2(tileIndex % ANTI_FIREFLY_TILE_SIZE, tileIndex / ANTI_FIREFLY_TILE_SIZE);
         int2 samplePixel = clamp(tileOrigin + local, int2(0, 0), int2(_Width - 1, _Height - 1));
         _antiFireflyLuma[local.y][local.x] = AntiFireflyLuminance(_AntiFireflyInput.Load(int3(samplePixel, 0)).rgb);
+        _antiFireflyOwner[local.y][local.x] = _TaaMotionGuide.Load(int3(samplePixel, 0)).z;
     }
 
     GroupMemoryBarrierWithGroupSync();
@@ -237,8 +239,11 @@ void CSAntiFirefly(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThr
         return;
 
     float4 color = _AntiFireflyInput.Load(int3(pixel, 0));
+    int2 center = int2(groupThreadId.xy) + ANTI_FIREFLY_RADIUS;
+    float owner = _antiFireflyOwner[center.y][center.x];
     float m1 = 0.0;
     float m2 = 0.0;
+    uint count = 0;
 
     [unroll]
     for (int j = -ANTI_FIREFLY_RADIUS; j <= ANTI_FIREFLY_RADIUS; j++)
@@ -249,13 +254,29 @@ void CSAntiFirefly(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThr
             if (abs(i) <= 1 && abs(j) <= 1)
                 continue;
 
-            float luma = _antiFireflyLuma[groupThreadId.y + ANTI_FIREFLY_RADIUS + j][groupThreadId.x + ANTI_FIREFLY_RADIUS + i];
+            int2 offset = int2(i, j);
+            int2 samplePixel = pixel + offset;
+            if (any(samplePixel < 0) || any(samplePixel >= int2(_Width, _Height)))
+                continue;
+
+            int2 tap = center + offset;
+            if (_antiFireflyOwner[tap.y][tap.x] != owner)
+                continue;
+
+            float luma = _antiFireflyLuma[tap.y][tap.x];
             m1 += luma;
             m2 += luma * luma;
+            count++;
         }
     }
 
-    float invNorm = 1.0 / float((ANTI_FIREFLY_RADIUS * 2 + 1) * (ANTI_FIREFLY_RADIUS * 2 + 1) - 9);
+    if (count < 2)
+    {
+        _AntiFireflyOutput[pixel] = color;
+        return;
+    }
+
+    float invNorm = rcp((float)count);
     m1 *= invNorm;
     m2 *= invNorm;
 

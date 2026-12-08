@@ -58,14 +58,13 @@ namespace LucentPath.Rendering
             bool useRayReconstruction,
             bool useFrameCameraJitter,
             bool usePresampledEnvironment,
-            bool fullRate,
+            bool useCheckerboard,
             bool captureReblurDistances)
         {
             cmd.BeginSample(_marker);
 
             {
                 cmd.SetGlobalInt(UseFrameCameraJitterProperty, useFrameCameraJitter ? 1 : 0);
-                bool useCheckerboard = !useRayReconstruction && !fullRate && _resources.Asset.CheckerboardSettings.IsEnabled;
                 var samplesPerPixel = state.FrameSettings.SamplesPerPixel;
                 var surfaceBounces = state.FrameSettings.SurfaceBounces;
                 var reflectionBounces = state.FrameSettings.ReflectionBounces;

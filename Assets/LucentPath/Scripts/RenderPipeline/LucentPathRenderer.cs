@@ -155,17 +155,18 @@ namespace LucentPath.Rendering
         {
             bool debugView = settings.DebugVisualization != LucentPathDebugVisualizationMode.None;
             var denoiserMode = _resources.Asset.ATrousSettings.Mode;
-            bool fullRate = denoiserMode != NativeDenoiserMode.Native;
+            bool nativeFullRate = denoiserMode != NativeDenoiserMode.Native;
             var dlssPlan = DlssRenderPlan.Native(outputWidth, outputHeight);
-            bool useRayReconstruction = !fullRate &&
+            bool useRayReconstruction = !nativeFullRate &&
                 _streamlineDlssRR.TryResolveRenderPlan(camera, outputWidth, outputHeight, debugView, out dlssPlan);
             if (!useRayReconstruction)
             {
                 var streamline = _resources.Asset.StreamlineSettings;
-                dlssPlan = !fullRate && streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
+                dlssPlan = !nativeFullRate && streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
                     ? DlssRenderPlan.Native(outputWidth, outputHeight)
                     : _dlss.ResolveRenderPlan(camera, outputWidth, outputHeight, debugView);
             }
+            bool useCheckerboard = !nativeFullRate && !useRayReconstruction && _resources.Asset.CheckerboardSettings.IsEnabled;
 
             var state = _cameraResources.GetCameraState(camera);
             bool useFrameGeneration = isFrameGenerationCamera && !debugView &&
@@ -207,18 +208,10 @@ namespace LucentPath.Rendering
             var nonJitteredProj = camera.nonJitteredProjectionMatrix;
             var nonJitteredGpuProj = GL.GetGPUProjectionMatrix(nonJitteredProj, false);
             var nonJitteredViewProj = nonJitteredGpuProj * view;
-            var gpuProj = nonJitteredGpuProj;
-            var dlssJitterPixels = Vector2.zero;
-
-            if (dlssPlan.IsIntegration && dlssSettings != null && dlssSettings.IsDlssJitterEnabled)
-            {
-                dlssJitterPixels = DlssJitter.GetHaltonJitterPixels(_resources.FrameIndex);
-                gpuProj = DlssJitter.ApplyJitterToProjection(
-                    nonJitteredGpuProj, dlssJitterPixels, dlssPlan.InputWidth, dlssPlan.InputHeight);
-            }
-
-            var viewProj = gpuProj * view;
-            var invViewProj = viewProj.inverse;
+            bool useDlssJitter = dlssPlan.IsIntegration && dlssSettings.IsDlssJitterEnabled;
+            int jitterPhaseCount = useDlssJitter
+                ? DlssJitter.GetPhaseCount(state.Width, state.Height, dlssPlan.OutputWidth, dlssPlan.OutputHeight)
+                : 0;
             var invNonJitteredViewProj = nonJitteredViewProj.inverse;
             int prepareBuffersMotionVectorSpace = _prepareBuffers.ResolveMotionVectorSpace(dlssPlan.IsIntegration);
 
@@ -226,11 +219,13 @@ namespace LucentPath.Rendering
 
             var lensState = CameraLensState.Resolve(camera);
             var renderSettingsHash = lensState.AppendHash(GetRenderSettingsHash(_resources.Asset, settings));
-            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useReblur ? 2 : (fullRate ? 1 : 0));
+            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useReblur ? 2 : (nativeFullRate ? 1 : 0));
 #if UNITY_EDITOR
             int editorCameraHash = GetEditorCameraHash(camera, dlssPlan, lensState);
             int editorInvalidationVersion = EditorRenderInvalidation.Version;
             bool editModeGameCamera = IsEditModeGameCamera(camera);
+            int editorWarmupFrameCount = Mathf.Max(GetEditorWarmupFrameCount(_resources.Asset),
+                useCheckerboard ? 2 * jitterPhaseCount : jitterPhaseCount);
 
 #endif
 
@@ -264,7 +259,7 @@ namespace LucentPath.Rendering
                          previousSettings.TransmissionAtrousIterations != settings.TransmissionAtrousIterations));
 
                 if (resetReason == null && !workBudgetChanged && state.LastEditorPresentationSource != null &&
-                    state.SampleCount >= GetEditorWarmupFrameCount(_resources.Asset))
+                    state.SampleCount >= editorWarmupFrameCount)
                 {
                     PresentCameraSource(
                         cmd,
@@ -273,7 +268,7 @@ namespace LucentPath.Rendering
                         target,
                         isTargetYFlipped,
                         dlssPlan,
-                        state.IsLastPresentationUsedDlss,
+                        state.IsLastPresentationUsedDlss || state.IsLastPresentationUsedTaa,
                         settings);
 
                     RecordCameraDiagnostics(camera, settings, state.IsLastRayReconstructionActive, state.IsLastPresentationUsedDlss, useReblur, null);
@@ -290,7 +285,20 @@ namespace LucentPath.Rendering
                 state.IsValid = false;
             }
 
-            var cameraJitterUv = GetCameraJitterUv(camera, viewProj, nonJitteredViewProj);
+            Vector2 dlssJitterPixels = Vector2.zero;
+            Matrix4x4 gpuProj = nonJitteredGpuProj;
+            if (useDlssJitter)
+            {
+                int jitterFrame = useCheckerboard
+                    ? (state.SampleCount >> 1) + (state.SampleCount & 1) * (jitterPhaseCount / 2)
+                    : state.SampleCount;
+                dlssJitterPixels = DlssJitter.GetHaltonJitterPixels(jitterFrame, jitterPhaseCount);
+                gpuProj = DlssJitter.ApplyJitterToProjection(nonJitteredGpuProj, dlssJitterPixels, state.Width, state.Height);
+            }
+
+            var viewProj = gpuProj * view;
+            var invViewProj = viewProj.inverse;
+            var cameraJitterUv = new Vector2(-dlssJitterPixels.x / state.Width, -dlssJitterPixels.y / state.Height);
             var prevCameraJitterUv = state.IsValid ? state.LastCameraJitterUv : cameraJitterUv;
 
             cmd.SetGlobalVector(PipelineShaderProperties.CameraJitterUvProperty, cameraJitterUv);
@@ -304,9 +312,9 @@ namespace LucentPath.Rendering
             Vector3 cameraDisplacement = camera.transform.position - state.LastCameraWorldPos;
             float depthDisplacement = Vector3.Dot(cameraDisplacement, camera.transform.forward);
             bool hasDominantAxialMotion = depthDisplacement * depthDisplacement > 0.5f * cameraDisplacement.sqrMagnitude;
-            bool limitCheckerboardPromotion = state.IsValid &&
+            bool limitCheckerboardPromotion = useCheckerboard && state.IsValid &&
                 !hasDominantAxialMotion && !state.LastViewProj.Equals(nonJitteredViewProj);
-            int promotionPhase = limitCheckerboardPromotion ? 1 + ((_resources.FrameIndex >> 1) & 3) : 0;
+            int promotionPhase = limitCheckerboardPromotion ? 1 + ((state.SampleCount >> 1) & 3) : 0;
             cmd.SetGlobalInt(PipelineShaderProperties.CheckerboardPromotionPhaseProperty, promotionPhase);
 
             EnsureEmissiveSurfels();
@@ -387,7 +395,7 @@ namespace LucentPath.Rendering
                 useRayReconstruction,
                 dlssPlan.IsIntegration,
                 usePresampledEnvironment,
-                fullRate,
+                useCheckerboard,
                 useReblur);
 
             var groupsX = Mathf.CeilToInt(state.Width / 8f);
@@ -480,11 +488,14 @@ namespace LucentPath.Rendering
                 }
             }
 
+            bool taaSucceeded = false;
             var taaSettings = _resources.Asset.TaaSettings;
 
             if (dlssSucceeded == false && taaSettings != null && taaSettings.IsEnabled && _resources.TaaResolve.Compute != null && state.FilterPing != null && state.FilterPong != null)
             {
-                if (_kernels.DispatchTaa(cmd, state, state.Result, state.FilterPing, state.IsValid, taaSettings.Feedback))
+                taaSucceeded = _kernels.DispatchTaa(cmd, state, state.Result, state.FilterPing,
+                    state.IsValid && state.IsLastPresentationUsedTaa, taaSettings.Feedback);
+                if (taaSucceeded)
                 {
                     cmd.CopyTexture(state.FilterPong.nameID, state.PrevResult.nameID);
 
@@ -499,7 +510,7 @@ namespace LucentPath.Rendering
                     invNonJitteredViewProj, dlssJitterPixels, resetHistory);
             }
 
-            PresentCameraSource(cmd, camera, presentationSource, target, isTargetYFlipped, dlssPlan, dlssSucceeded, settings);
+            PresentCameraSource(cmd, camera, presentationSource, target, isTargetYFlipped, dlssPlan, dlssSucceeded || taaSucceeded, settings);
             RecordCameraDiagnostics(camera, settings, streamlineRrSucceeded, dlssSucceeded, useReblur, resetReason);
 
             state.LastViewProj = nonJitteredViewProj;
@@ -514,6 +525,7 @@ namespace LucentPath.Rendering
             state.LastDlssQuality = (int)dlssPlan.Quality;
             state.LastDlssSettingsHash = dlssPlan.SettingsHash;
             state.IsLastPresentationUsedDlss = dlssSucceeded;
+            state.IsLastPresentationUsedTaa = taaSucceeded;
 #if UNITY_EDITOR
             state.LastEditorPresentationSource = presentationSource;
             state.LastEditorCameraHash = editorCameraHash;
@@ -526,7 +538,7 @@ namespace LucentPath.Rendering
             _cameraResources.SwapHistoryBuffers(state);
 
 #if UNITY_EDITOR
-            return editModeGameCamera && state.SampleCount < GetEditorWarmupFrameCount(_resources.Asset);
+            return editModeGameCamera && state.SampleCount < editorWarmupFrameCount;
 #else
             return false;
 #endif
@@ -560,7 +572,7 @@ namespace LucentPath.Rendering
             RTHandle target,
             bool isTargetYFlipped,
             DlssRenderPlan dlssPlan,
-            bool dlssSucceeded,
+            bool temporalPresentationSucceeded,
             LucentCameraRenderSettings settings)
         {
             blitCmd.BeginSample(_blitMarker);
@@ -593,7 +605,7 @@ namespace LucentPath.Rendering
                 blitCmd.SetGlobalInt(PipelineShaderProperties.TonemapModeProperty, (int)settings.TonemapMode);
                 blitCmd.SetGlobalInt(PipelineShaderProperties.AgxLookProperty, (int)settings.TonemapLook);
                 blitCmd.SetGlobalFloat(PipelineShaderProperties.PresentationFlipYProperty, isTargetYFlipped ? 1f : 0f);
-                bool useFxaa = !dlssSucceeded && camera.cameraType == CameraType.Game &&
+                bool useFxaa = !temporalPresentationSucceeded && camera.cameraType == CameraType.Game &&
                     _resources.Asset.ATrousSettings.Mode != NativeDenoiserMode.Reblur &&
                     settings.DebugVisualization == LucentPathDebugVisualizationMode.None &&
                     DXRPresentationPass.HasPass(_resources.FxaaMaterial, 0);
@@ -813,19 +825,6 @@ namespace LucentPath.Rendering
             return allowPresampling && hasSky && _resources.ShadeNee.Compute != null &&
                 _resources.Asset.PathTracingSettings.IsEnvironmentNee && _resources.Asset.PathTracingSettings.IsSkyObjectLighting &&
                 _envImportance.TryPresample(cmd, _skyboxBaker.BakedCubemap, _resources.FrameIndex);
-        }
-
-        private static Vector2 GetCameraJitterUv(Camera camera, Matrix4x4 jitteredViewProj, Matrix4x4 viewProj)
-        {
-            var transform = camera.transform;
-            var point = transform.position + transform.forward * Mathf.Max(camera.nearClipPlane * 2f, 1f);
-            var position = new Vector4(point.x, point.y, point.z, 1f);
-            var jittered = jitteredViewProj * position;
-            var unjittered = viewProj * position;
-
-            return new Vector2(
-                unjittered.x / unjittered.w - jittered.x / jittered.w,
-                unjittered.y / unjittered.w - jittered.y / jittered.w) * .5f;
         }
 
         private static int GetRenderSettingsHash(LucentPathRendererSettings asset, LucentCameraRenderSettings settings)

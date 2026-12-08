@@ -350,12 +350,19 @@ namespace LucentPath.Upscale.DLSS
 
     public static class DlssJitter
     {
-        private const int SequenceLength = 1024;
+        private const int BasePhaseCount = 8;
         private const float UnitJitterScale = 1.0f;
 
-        public static Vector2 GetHaltonJitterPixels(int frameIndex)
+        public static int GetPhaseCount(int renderWidth, int renderHeight, int outputWidth, int outputHeight)
         {
-            int index = PositiveModulo(frameIndex, SequenceLength) + 1;
+            float scaleX = (float)outputWidth / Mathf.Max(1, renderWidth);
+            float scaleY = (float)outputHeight / Mathf.Max(1, renderHeight);
+            return Mathf.Max(BasePhaseCount, Mathf.CeilToInt(BasePhaseCount * scaleX * scaleY));
+        }
+
+        public static Vector2 GetHaltonJitterPixels(int frameIndex, int phaseCount)
+        {
+            int index = PositiveModulo(frameIndex, phaseCount) + 1;
 
             return new Vector2(Halton(index, 2) - .5f, Halton(index, 3) - .5f);
         }

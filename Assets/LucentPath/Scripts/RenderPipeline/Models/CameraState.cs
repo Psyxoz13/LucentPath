@@ -96,6 +96,7 @@ namespace LucentPath.Rendering
         public int LastDlssQuality;
         public int LastDlssSettingsHash;
         public bool IsLastPresentationUsedDlss;
+        public bool IsLastPresentationUsedTaa;
         public Matrix4x4 LastViewProj;
         public Matrix4x4 LastViewMatrix;
         public Vector3 LastCameraWorldPos;

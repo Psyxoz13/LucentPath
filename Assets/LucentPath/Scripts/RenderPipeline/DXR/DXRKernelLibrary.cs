@@ -217,7 +217,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(compute, LightCountProperty, lightCount);
             cmd.SetComputeIntParam(compute, AnalyticAreaLightCountProperty, analyticAreaLightCount);
             cmd.SetComputeIntParam(compute, FrameIndexProperty, frameIndex);
-            cmd.SetComputeIntParam(compute, FrameParityProperty, frameIndex & 1);
+            cmd.SetComputeIntParam(compute, FrameParityProperty, state.SampleCount & 1);
             cmd.SetComputeIntParam(compute, EnableCheckerboardProperty, useCheckerboard ? 1 : 0);
             cmd.SetComputeIntParam(compute, IsOrthographicProperty, isOrthographic ? 1 : 0);
             cmd.SetComputeIntParam(compute, HasValidHistoryProperty, hasValidHistory ? 1 : 0);
@@ -445,7 +445,7 @@ namespace LucentPath.Rendering
             cmd.SetRayTracingIntParam(shader, LightCountProperty, lightCount);
             cmd.SetRayTracingIntParam(shader, AnalyticAreaLightCountProperty, analyticAreaLightCount);
             cmd.SetRayTracingIntParam(shader, FrameIndexProperty, frameIndex);
-            cmd.SetRayTracingIntParam(shader, FrameParityProperty, frameIndex & 1);
+            cmd.SetRayTracingIntParam(shader, FrameParityProperty, state.SampleCount & 1);
             cmd.SetRayTracingIntParam(shader, EnableCheckerboardProperty, useCheckerboard ? 1 : 0);
             cmd.SetRayTracingIntParam(shader, IsOrthographicProperty, isOrthographic ? 1 : 0);
             cmd.SetRayTracingIntParam(shader, HasValidHistoryProperty, hasValidHistory ? 1 : 0);
@@ -894,6 +894,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(compute, HeightProperty, state.Height);
             cmd.SetComputeTextureParam(compute, kernel, AntiFireflyInputProperty, input.nameID);
             cmd.SetComputeTextureParam(compute, kernel, AntiFireflyOutputProperty, output.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaMotionGuideProperty, state.SurfaceSignal.Guide1.nameID);
 
             cmd.DispatchCompute(compute, kernel, Mathf.CeilToInt(state.Width / 8f), Mathf.CeilToInt(state.Height / 8f), 1);
 

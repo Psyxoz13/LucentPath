@@ -48,7 +48,7 @@ MonoBehaviour:
     FallbackRenderScale: 0.6666667
     MinimumOutputWidth: 640
     MinimumOutputHeight: 380
-    IsDlssJitterEnabled: 0
+    IsDlssJitterEnabled: 1
     JitterScaleX: 1
     JitterScaleY: 1
     PresetMode: 0
