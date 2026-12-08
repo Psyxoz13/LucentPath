@@ -169,9 +169,8 @@ Ray GenerateGuideCameraRay(uint2 pixel)
     return GenerateCameraRayFromUv(uv);
 }
 
-Ray GenerateCameraRay(uint2 pixel, PathSampler pathSample)
+Ray GenerateCameraRay(uint2 pixel, float2 pixelOffset, PathSampler pathSample)
 {
-    float2 pixelOffset = _UseFrameCameraJitter != 0 ? float2(0.5, 0.5) : GetCameraJitterSample(pathSample);
     float2 uv = (float2(pixel) + pixelOffset) / float2(_Width, _Height);
     return ApplyThinLensToCameraRay(GenerateCameraRayFromUv(uv), GetLensUvSample(pathSample));
 }

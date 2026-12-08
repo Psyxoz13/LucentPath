@@ -486,8 +486,20 @@ PathState DxrCreateInitialPathState(uint2 pixelIndex, uint pathIndex)
 {
     _PathDistances[pathIndex] = 0.0;
 
-    PathSampler cameraSample = CreatePathSampler(pixelIndex, (uint)_CurrentSampleIndex, 0u);
-    Ray ray = GenerateCameraRay(pixelIndex, cameraSample);
+    uint sampleIndex = (uint)_CurrentSampleIndex;
+    PathSampler cameraSample = CreatePathSampler(pixelIndex, sampleIndex, 0u);
+    float2 pixelOffset = float2(0.5, 0.5);
+    if (_UseFrameCameraJitter == 0)
+    {
+        PathSampler pixelSample = cameraSample;
+        if (_EnableCheckerboard != 0 && _SamplesPerPixel == 1)
+        {
+            uint scramble = CheckerboardShadeThisFrame(pixelIndex, _FrameParity) ? 0u : 0x3C6EF372u;
+            pixelSample = CreatePathSampler(pixelIndex, sampleIndex >> 1u, scramble);
+        }
+        pixelOffset = GetCameraJitterSample(pixelSample);
+    }
+    Ray ray = GenerateCameraRay(pixelIndex, pixelOffset, cameraSample);
 
     PathState state = CreateInactivePathState();
     SetPathRay(state, ray);
