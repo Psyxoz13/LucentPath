@@ -259,7 +259,7 @@ Shader "Hidden/LucentPath/Composite"
 
             float4 Frag(Varyings i) : SV_Target
             {
-                uint packed = (uint)SAMPLE_TEXTURE2D_LOD(_BlitTexture, taa_history_point_clamp_sampler, i.uv, 0).a;
+                uint packed = (uint)SAMPLE_TEXTURE2D_LOD(_BlitTexture, taa_history_point_clamp_sampler, i.uv, 0).r;
                 float value = float(_TaaShowHistoryClamp != 0 ? packed >> 5 : packed & 31u) / 31.0;
                 return float4(value.xxx, 1.0);
             }

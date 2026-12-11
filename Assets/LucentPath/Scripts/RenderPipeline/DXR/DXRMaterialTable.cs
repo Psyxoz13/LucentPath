@@ -15,6 +15,7 @@ namespace LucentPath.Rendering
         private GpuMaterialRow[] _rows;
 
         private bool _isDirty;
+        public int Revision { get; private set; }
 
         private const int AtlasMaxSize = 4096;
         private const int AtlasMinSize = 4;
@@ -71,6 +72,7 @@ namespace LucentPath.Rendering
             if (_isDirty)
             {
                 Rebuild();
+                Revision = unchecked(Revision + 1);
             }
 
             Bind();

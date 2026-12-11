@@ -18,6 +18,7 @@ namespace LucentPath.Rendering
         private static readonly CustomSampler _dlssSuperResolutionMarker = CustomSampler.Create("LucentPath.DXR.DLSS.SuperResolution", true);
         private const int SobolDimensionCount = 256;
         private const int SobolMatrixSize = 52;
+        private const int TaaReferenceInterval = 8;
         private static uint[] _sobolMatrices;
 
         private readonly DXRPipelineResources _resources;
@@ -215,7 +216,8 @@ namespace LucentPath.Rendering
             bool useNativeTaaJitter = !dlssPlan.IsIntegration && !debugView &&
                 denoiserMode != NativeDenoiserMode.Reblur && settings.SamplesPerPixel == 1 &&
                 canRunTaa && taaSettings.IsProjectionJitterEnabled;
-            _cameraResources.EnsureStableTaaGuides(state, useNativeTaaJitter);
+            var lensState = CameraLensState.Resolve(camera);
+            _cameraResources.EnsureStableTaaGuides(state, useNativeTaaJitter, useNativeTaaJitter && lensState.ApertureRadius == 0f);
             int jitterPhaseCount = useDlssJitter || useNativeTaaJitter
                 ? DlssJitter.GetPhaseCount(state.Width, state.Height, dlssPlan.OutputWidth, dlssPlan.OutputHeight)
                 : 0;
@@ -224,7 +226,6 @@ namespace LucentPath.Rendering
 
             DXRPresentationPass.GetClipSpaceZRange(out float nearClipNdc, out float farClipNdc);
 
-            var lensState = CameraLensState.Resolve(camera);
             var renderSettingsHash = lensState.AppendHash(GetRenderSettingsHash(_resources.Asset, settings));
             renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useReblur ? 2 : (nativeFullRate ? 1 : 0));
             renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useNativeTaaJitter ? 1 : 0);
@@ -358,8 +359,13 @@ namespace LucentPath.Rendering
 
             _sceneUploader.BuildLightsFromCullingResults(cullingResults, out GpuLight[] lights, out int analyticAreaLightCount);
             var pointLightConfiguration = 0;
+            var taaLightConfiguration = 0;
             foreach (GpuLight light in lights)
             {
+                if (useNativeTaaJitter)
+                    taaLightConfiguration = unchecked(taaLightConfiguration + HashCode.Combine(light.PositionRange,
+                        light.DirectionType, light.ColorIntensity, light.SpotAngles, light.AreaData, light.Right, light.Up));
+
                 if (light.DirectionType.w == PipelineShaderProperties.LightTypePoint)
                 {
                     var hash = HashHelper.AppendHash(HashHelper.CreateHash(), light.PositionRange.GetHashCode());
@@ -501,21 +507,41 @@ namespace LucentPath.Rendering
             }
 
             bool taaSucceeded = false;
-            int stationaryTaaFrameCount = 0;
 
             if (!dlssSucceeded && canRunTaa)
             {
                 bool hasTaaHistory = state.IsValid && state.IsLastPresentationUsedTaa;
+                if (state.TaaSubpixelOwners != null)
+                    _pathTracingRayGen.DispatchTaaCoverage(cmd, state);
+                bool referenceEligible = useNativeTaaJitter && !rtasCullingResults.transformsChanged;
+#if UNITY_EDITOR
+                referenceEligible &= state.LastEditorInvalidationVersion == editorInvalidationVersion;
+#endif
+                int referenceSceneSignature = referenceEligible
+                    ? HashCode.Combine(taaLightConfiguration, _materialTable.Revision, _skyboxBaker.Revision,
+                        RenderSettings.skybox != null, RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor,
+                        RenderSettings.ambientGroundColor)
+                    : 0;
+                bool sceneHistoryMatches = hasTaaHistory && referenceEligible && state.TaaReferenceSceneSignature == referenceSceneSignature;
+                if (!sceneHistoryMatches)
+                    state.TaaReferenceSample = -1;
+                state.TaaReferenceSceneSignature = referenceSceneSignature;
                 bool stationaryTaaCamera = useNativeTaaJitter && hasTaaHistory &&
                     state.LastViewProj.Equals(nonJitteredViewProj) && !state.PointLightConfigurationChanged;
-                if (stationaryTaaCamera)
-                    stationaryTaaFrameCount = Mathf.Min(state.StationaryTaaFrameCount + 1, 128);
 
                 taaSucceeded = _kernels.DispatchTaa(cmd, state, state.Result, state.FilterPing,
-                    hasTaaHistory, stationaryTaaFrameCount, taaSettings.Feedback);
+                    hasTaaHistory, stationaryTaaCamera, sceneHistoryMatches, taaSettings.Feedback, view, nonJitteredGpuProj);
                 if (taaSucceeded)
                 {
                     cmd.CopyTexture(state.FilterPong.nameID, state.PrevResult.nameID);
+                    if (referenceEligible && (state.TaaReferenceSample < 0 || state.SampleCount - state.TaaReferenceSample >= TaaReferenceInterval))
+                    {
+                        cmd.CopyTexture(state.FilterPong.nameID, state.TaaReferenceColor.nameID);
+                        cmd.CopyTexture(state.StableTaaGuide.nameID, state.TaaReferenceGuide.nameID);
+                        state.TaaReferenceViewProjection = nonJitteredViewProj;
+                        state.TaaReferenceView = view;
+                        state.TaaReferenceSample = state.SampleCount;
+                    }
 
                     presentationSource = state.FilterPing;
                 }
@@ -545,7 +571,6 @@ namespace LucentPath.Rendering
             state.LastDlssSettingsHash = dlssPlan.SettingsHash;
             state.IsLastPresentationUsedDlss = dlssSucceeded;
             state.IsLastPresentationUsedTaa = taaSucceeded;
-            state.StationaryTaaFrameCount = taaSucceeded ? stationaryTaaFrameCount : 0;
 #if UNITY_EDITOR
             state.LastEditorPresentationSource = presentationSource;
             state.LastEditorCameraHash = editorCameraHash;
@@ -612,7 +637,7 @@ namespace LucentPath.Rendering
                     blitCmd.SetGlobalInt(PipelineShaderProperties.TaaShowHistoryClampProperty,
                         view == LucentPathRenderingDebugger.TaaView.HistoryClamp ? 1 : 0);
                     blitCmd.SetGlobalFloat(PipelineShaderProperties.PresentationFlipYProperty, isTargetYFlipped ? 1f : 0f);
-                    Blitter.BlitTexture(blitCmd, taaState.PrevResult.nameID, target, _resources.CompositeMaterial,
+                    Blitter.BlitTexture(blitCmd, taaState.TaaDiagnostics.nameID, target, _resources.CompositeMaterial,
                         PipelineShaderProperties.CompositeTaaHistoryPass);
                     blitCmd.EndSample(_blitMarker);
                     return;

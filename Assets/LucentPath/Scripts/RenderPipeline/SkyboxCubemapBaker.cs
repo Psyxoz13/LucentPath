@@ -23,6 +23,7 @@ namespace LucentPath.Rendering
         private int _lastTextureInstanceID = 0;
         private int _lastTextureImageHash = 0;
         private bool _isBaked;
+        public int Revision { get; private set; }
 
         private const int BakeResolution = 1024;
 
@@ -162,6 +163,7 @@ namespace LucentPath.Rendering
             ResolveSkyboxTextureSignature(sky, out _lastTextureInstanceID, out _lastTextureImageHash);
 
             _isBaked = true;
+            Revision = unchecked(Revision + 1);
         }
 
         public void InvalidateCache()

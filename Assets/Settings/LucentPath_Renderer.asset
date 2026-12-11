@@ -40,7 +40,7 @@ MonoBehaviour:
   FxaaShader: {fileID: 4800000, guid: db4c1057661b423c9a1c952c77de53fd, type: 3}
   BloomShader: {fileID: 4800000, guid: 7d017dfa7245498cadf919d37062e3d6, type: 3}
   DlssSettings:
-    Quality: 2
+    Quality: 0
     IsSceneViewAllowed: 1
     IsDisableWhenDebugViewIsEnabled: 1
     IsFallbackToNativeWhenUnavailable: 0

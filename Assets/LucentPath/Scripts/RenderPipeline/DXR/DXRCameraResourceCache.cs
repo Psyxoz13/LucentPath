@@ -234,6 +234,10 @@ namespace LucentPath.Rendering
 
             state.FilterPing = CreateCameraTexture(lightingDesc, $"DXR_FilterPing_{width}x{height}", FilterMode.Bilinear);
             state.FilterPong = CreateCameraTexture(lightingDesc, $"DXR_FilterPong_{width}x{height}", FilterMode.Bilinear);
+            var taaDiagnosticsDesc = hitDistanceDesc;
+            taaDiagnosticsDesc.width = Debug.isDebugBuild ? width : 1;
+            taaDiagnosticsDesc.height = Debug.isDebugBuild ? height : 1;
+            state.TaaDiagnostics = CreateCameraTexture(taaDiagnosticsDesc, "DXR TAA Diagnostics", FilterMode.Point);
             state.SurfaceSignal.Signal = CreateCameraTexture(lightingDesc, $"DXR_SurfaceSignal_{width}x{height}", FilterMode.Bilinear);
             state.SurfaceSignal.PrevSignal = CreateCameraTexture(lightingDesc, $"DXR_SurfaceSignalPrev_{width}x{height}", FilterMode.Bilinear);
             state.ReflectionSignal.Signal = CreateCameraTexture(lightingDesc, $"DXR_ReflectionSignal_{width}x{height}", FilterMode.Bilinear);
@@ -437,34 +441,64 @@ namespace LucentPath.Rendering
             }
         }
 
-        public void EnsureStableTaaGuides(CameraState state, bool useStableTaaGuides)
+        public void EnsureStableTaaGuides(CameraState state, bool useStableTaaGuides, bool useSubpixelCoverage)
         {
             if (!useStableTaaGuides)
             {
                 ReleaseRtHandle(ref state.StableTaaGuide);
                 ReleaseRtHandle(ref state.PrevStableTaaGuide);
+                ReleaseRtHandle(ref state.TaaExpectedPreviousDepth);
+                ReleaseRtHandle(ref state.TaaClipRange);
+                ReleaseRtHandle(ref state.TaaSubpixelOwners);
+                ReleaseRtHandle(ref state.PrevTaaClipRange);
+                ReleaseRtHandle(ref state.TaaReferenceColor);
+                ReleaseRtHandle(ref state.TaaReferenceGuide);
+                state.TaaReferenceSample = -1;
                 return;
             }
 
             if (IsRtHandleValid(state.StableTaaGuide, state.Width, state.Height) &&
-                IsRtHandleValid(state.PrevStableTaaGuide, state.Width, state.Height))
+                IsRtHandleValid(state.PrevStableTaaGuide, state.Width, state.Height) &&
+                IsRtHandleValid(state.TaaExpectedPreviousDepth, state.Width, state.Height) &&
+                IsRtHandleValid(state.TaaClipRange, state.Width, state.Height) &&
+                (useSubpixelCoverage ? IsRtHandleValid(state.TaaSubpixelOwners, state.Width, state.Height) : state.TaaSubpixelOwners == null) &&
+                IsRtHandleValid(state.PrevTaaClipRange, state.Width, state.Height) &&
+                IsRtHandleValid(state.TaaReferenceColor, state.Width, state.Height) &&
+                IsRtHandleValid(state.TaaReferenceGuide, state.Width, state.Height))
                 return;
 
             ReleaseRtHandle(ref state.StableTaaGuide);
             ReleaseRtHandle(ref state.PrevStableTaaGuide);
-            var descriptor = new RenderTextureDescriptor(state.Width, state.Height, GetGuide0Format(), 0)
+            ReleaseRtHandle(ref state.TaaExpectedPreviousDepth);
+            ReleaseRtHandle(ref state.TaaClipRange);
+            ReleaseRtHandle(ref state.TaaSubpixelOwners);
+            ReleaseRtHandle(ref state.PrevTaaClipRange);
+            ReleaseRtHandle(ref state.TaaReferenceColor);
+            ReleaseRtHandle(ref state.TaaReferenceGuide);
+            var descriptor = new RenderTextureDescriptor(state.Width, state.Height, GraphicsFormat.R32G32B32A32_SFloat, 0)
             {
                 enableRandomWrite = true,
                 sRGB = false
             };
             state.StableTaaGuide = CreateCameraTexture(descriptor, "DXR Stable TAA Guide", FilterMode.Point);
+            if (useSubpixelCoverage)
+                state.TaaSubpixelOwners = CreateCameraTexture(descriptor, "DXR TAA Subpixel Owners", FilterMode.Point);
             state.PrevStableTaaGuide = CreateCameraTexture(descriptor, "DXR Previous Stable TAA Guide", FilterMode.Point);
+            state.TaaReferenceGuide = CreateCameraTexture(descriptor, "DXR TAA Reference Guide", FilterMode.Point);
+            state.TaaReferenceColor = CreateCameraTexture(state.PrevResult.rt.descriptor, "DXR TAA Reference Color", FilterMode.Point);
+            descriptor.graphicsFormat = GraphicsFormat.R32_SFloat;
+            state.TaaExpectedPreviousDepth = CreateCameraTexture(descriptor, "DXR TAA Expected Previous Depth", FilterMode.Point);
+            descriptor.graphicsFormat = GraphicsFormat.R16G16_SFloat;
+            state.TaaClipRange = CreateCameraTexture(descriptor, "DXR TAA Luminance Range", FilterMode.Point);
+            state.PrevTaaClipRange = CreateCameraTexture(descriptor, "DXR TAA Previous Luminance Range", FilterMode.Point);
+            state.TaaReferenceSample = -1;
             state.IsValid = false;
         }
 
         public void SwapHistoryBuffers(CameraState state)
         {
             Swap(ref state.StableTaaGuide, ref state.PrevStableTaaGuide);
+            Swap(ref state.TaaClipRange, ref state.PrevTaaClipRange);
             Swap(ref state.Moments, ref state.PrevMoments);
             Swap(ref state.SurfaceFastHistory, ref state.PrevSurfaceFastHistory);
             Swap(ref state.SurfaceSignal.Moments, ref state.SurfaceSignal.PrevMoments);
@@ -770,6 +804,7 @@ namespace LucentPath.Rendering
                    state.TransmissionGuideEvent.IsValid(width, height, GetSecondaryGuideEventFormat()) &&
                    IsRtHandleValid(state.FilterPing, width, height) &&
                    IsRtHandleValid(state.FilterPong, width, height) &&
+                   IsRtHandleValid(state.TaaDiagnostics, Debug.isDebugBuild ? width : 1, Debug.isDebugBuild ? height : 1) &&
                    IsRtHandleValid(state.SurfaceSignal.Signal, width, height) &&
                    IsRtHandleValid(state.SurfaceSignal.PrevSignal, width, height) &&
                    IsRtHandleValid(state.ReflectionSignal.Signal, width, height) &&
@@ -853,8 +888,14 @@ namespace LucentPath.Rendering
 
             ReleaseRtHandle(ref state.Result);
             ReleaseRtHandle(ref state.PrevResult);
+            ReleaseRtHandle(ref state.TaaReferenceColor);
+            ReleaseRtHandle(ref state.TaaReferenceGuide);
             ReleaseRtHandle(ref state.StableTaaGuide);
             ReleaseRtHandle(ref state.PrevStableTaaGuide);
+            ReleaseRtHandle(ref state.TaaExpectedPreviousDepth);
+            ReleaseRtHandle(ref state.TaaClipRange);
+            ReleaseRtHandle(ref state.TaaSubpixelOwners);
+            ReleaseRtHandle(ref state.PrevTaaClipRange);
             ReleaseRtHandle(ref state.Moments);
             ReleaseRtHandle(ref state.PrevMoments);
             ReleaseRtHandle(ref state.PrevSurfaceFastHistory);
@@ -893,6 +934,7 @@ namespace LucentPath.Rendering
             state.TransmissionGuideEvent.Release();
             ReleaseRtHandle(ref state.FilterPing);
             ReleaseRtHandle(ref state.FilterPong);
+            ReleaseRtHandle(ref state.TaaDiagnostics);
             ReleaseRtHandle(ref state.SurfaceSignal.Signal);
             ReleaseRtHandle(ref state.SurfaceSignal.PrevSignal);
             ReleaseRtHandle(ref state.ReflectionSignal.Signal);

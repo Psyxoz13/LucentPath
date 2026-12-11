@@ -2,11 +2,18 @@
 #pragma kernel CSAntiFirefly
 #pragma only_renderers d3d11 metal vulkan
 
+#include "Assets/LucentPath/Shaders/LucentPathSubpixelCoverage.hlsl"
+
 Texture2D<float4> _TaaCurrentColor;
 Texture2D<float4> _TaaPrevColor;
+Texture2D<float4> _TaaReferenceColor;
+Texture2D<float4> _TaaReferenceGuide;
+Texture2D<float2> _TaaPrevClipRange;
 Texture2D<float4> _TaaMotionGuide;
 Texture2D<float4> _TaaPrevSurfaceGuide;
+Texture2D<float> _TaaExpectedPreviousDepth;
 Texture2D<float4> _TaaSampledSurfaceGuide;
+Texture2D<float4> _TaaSubpixelOwners;
 Texture2D<float4> _ReflectionGuide1;
 Texture2D<float4> _ReflectionGuide2;
 Texture2D<float4> _TransmissionGuide1;
@@ -14,6 +21,8 @@ Texture2D<float4> _FrameEmissionSum;
 SamplerState taa_linear_clamp_sampler;
 RWTexture2D<float4> _TaaOutput;
 RWTexture2D<float4> _TaaHistoryOutput;
+RWTexture2D<float> _TaaDiagnosticsOutput;
+RWTexture2D<float2> _TaaClipRange;
 
 int _SamplesPerPixel;
 int _DebugVisualizationMode;
@@ -23,9 +32,18 @@ int _Height;
 int _HasValidHistory;
 int _TaaHasStableGuide;
 int _TaaCollectDiagnostics;
-int _TaaStationaryHistoryFrames;
+int _TaaIsStationaryCamera;
+int _PointLightConfigurationChanged;
+int _TaaHasReference;
+int _TaaCanReuseClipRange;
+int _TaaHasSubpixelCoverage;
+float4x4 _TaaInverseProjection;
+float4x4 _TaaReferenceClipFromCurrentView;
+float4x4 _TaaReferenceViewFromCurrentView;
+float4x4 _TaaPreviousClipFromCurrentView;
 float _TaaFeedback;
 float2 _CameraJitterUv;
+static const float TaaClipRangeHistoryWeight = 0.875;
 
 #define ANTI_FIREFLY_RADIUS 4
 #define ANTI_FIREFLY_SIGMA_SCALE 2.0
@@ -59,6 +77,14 @@ float3 YCoCgToRgb(float3 c)
     return float3(y + co - cg, y + cg, y - co - cg);
 }
 
+float3 ClipTowardCurrentColor(float3 history, float3 current, float3 minimum, float3 maximum)
+{
+    float3 bounded = clamp(history, minimum, maximum);
+    float3 direction = history - current;
+    float3 fraction = lerp(1.0, abs(bounded - current) / max(abs(direction), 1e-6),
+        step(1e-6, abs(bounded - history)));
+    return current + direction * min(fraction.x, min(fraction.y, fraction.z));
+}
 
 float3 ClipToAabb(float3 prev, float3 center, float3 extent)
 {
@@ -71,13 +97,24 @@ float3 ClipToAabb(float3 prev, float3 center, float3 extent)
     return center + d / maxUnit;
 }
 
-bool TryLoadTaaHistory(float2 prevUv, float surfaceOwner, int2 size, out float3 history, out float coverage)
+bool TaaHistoryMatches(float4 guide, float owner, float expectedDepth)
+{
+    return guide.z == owner && (_TaaHasStableGuide == 0 || owner < 0.0 ||
+        (expectedDepth > 0.0 && abs(guide.w - expectedDepth) <= 0.01 * expectedDepth));
+}
+
+bool TryLoadTaaHistory(Texture2D<float4> colorSource, Texture2D<float4> guideSource, float2 prevUv, float surfaceOwner,
+    float expectedDepth, int2 size, bool isReference, out float4 history, out float confidence, out bool usedNeighbor)
 {
     float2 prevPixel = prevUv * float2(size) - 0.5;
     int2 basePixel = int2(floor(prevPixel));
     float2 fraction = frac(prevPixel);
-    coverage = 0.0;
+    int2 nearest = int2(floor(fraction + 0.5));
+    bool nearestMatches = false;
+    float coverage = 0.0;
     history = 0.0;
+    confidence = 0.0;
+    usedNeighbor = false;
     [unroll]
     for (int y = 0; y < 2; y++)
     {
@@ -90,19 +127,90 @@ bool TryLoadTaaHistory(float2 prevUv, float surfaceOwner, int2 size, out float3 
                 continue;
 
             int2 tap = clamp(basePixel + int2(x, y), int2(0, 0), size - 1);
-            float4 guide = _TaaPrevSurfaceGuide.Load(int3(tap, 0));
-            if (guide.z == surfaceOwner)
+            float4 guide = guideSource.Load(int3(tap, 0));
+            if (TaaHistoryMatches(guide, surfaceOwner, expectedDepth))
             {
-                history += weight * _TaaPrevColor.Load(int3(tap, 0)).rgb;
+                nearestMatches = nearestMatches || all(int2(x, y) == nearest);
+                history += weight * colorSource.Load(int3(tap, 0));
                 coverage += weight;
             }
+        }
+    }
+    if (isReference && !nearestMatches)
+        return false;
+
+    if (coverage == 0.0 && _TaaHasStableGuide != 0 && surfaceOwner >= 0.0)
+    {
+        int2 center = int2(floor(prevPixel + 0.5));
+        float bestDistanceSquared = 2.25;
+        int2 bestTap = center;
+        [unroll]
+        for (int y = -1; y <= 1; y++)
+        {
+            [unroll]
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 tap = center + int2(x, y);
+                float2 delta = float2(tap) - prevPixel;
+                float distanceSquared = dot(delta, delta);
+                if (all(tap >= 0) && all(tap < size) && distanceSquared < bestDistanceSquared &&
+                    TaaHistoryMatches(guideSource.Load(int3(tap, 0)), surfaceOwner, expectedDepth))
+                {
+                    bestDistanceSquared = distanceSquared;
+                    bestTap = tap;
+                }
+            }
+        }
+        if (bestDistanceSquared < 2.25)
+        {
+            history = float4(colorSource.Load(int3(bestTap, 0)).rgb, 1.0);
+            confidence = 0.25 * (1.0 - bestDistanceSquared / 2.25);
+            usedNeighbor = true;
+            return true;
         }
     }
     if (coverage <= 0.0)
         return false;
 
     history /= coverage;
+    confidence = _TaaHasStableGuide != 0 && nearestMatches ? 1.0 : saturate(coverage);
     return true;
+}
+
+bool TryLoadTaaReference(float2 uv, float2 previousUv, float4 guide, int2 size, out float4 history, out float confidence)
+{
+    history = 0.0;
+    confidence = 0.0;
+    if (guide.z < 0.0 || guide.w <= 0.0)
+        return false;
+
+    float2 ndc = uv * 2.0 - 1.0;
+    float4 a = mul(_TaaInverseProjection, float4(ndc, 0.25, 1.0));
+    float4 b = mul(_TaaInverseProjection, float4(ndc, 0.75, 1.0));
+    float3 viewNear = a.xyz / a.w;
+    float3 viewFar = b.xyz / b.w;
+    float4 viewPosition = float4(lerp(viewNear, viewFar, (-guide.w - viewNear.z) / (viewFar.z - viewNear.z)), 1.0);
+
+    float4 previousClip = mul(_TaaPreviousClipFromCurrentView, viewPosition);
+    if (previousClip.w <= 1e-6)
+        return false;
+
+    float2 staticPreviousUv = previousClip.xy / previousClip.w * 0.5 + 0.5;
+    if (any(abs(staticPreviousUv - previousUv) * float2(size) > 0.05))
+        return false;
+
+    float4 referenceClip = mul(_TaaReferenceClipFromCurrentView, viewPosition);
+    if (referenceClip.w <= 1e-6)
+        return false;
+
+    float2 referenceUv = referenceClip.xy / referenceClip.w * 0.5 + 0.5;
+    if (any(referenceUv < 0.0) || any(referenceUv > 1.0))
+        return false;
+
+    float referenceDepth = -mul(_TaaReferenceViewFromCurrentView, viewPosition).z;
+    bool usedNeighbor;
+    return TryLoadTaaHistory(_TaaReferenceColor, _TaaReferenceGuide, referenceUv, guide.z,
+        referenceDepth, size, true, history, confidence, usedNeighbor);
 }
 
 float3 TaaStableReflection(int2 pixel)
@@ -113,10 +221,55 @@ float3 TaaStableReflection(int2 pixel)
     return _FrameEmissionSum.Load(int3(pixel, 0)).rgb / max((float)_SamplesPerPixel, 1.0);
 }
 
-void StoreTaaResult(int2 pixel, float3 history, float3 stableReflection, float alpha, float diagnostics)
+float2 UpdateTaaClipRange(int2 previousPixel, float2 range)
 {
-    _TaaHistoryOutput[pixel] = float4(history, diagnostics);
+    float2 previousRange = _TaaPrevClipRange.Load(int3(previousPixel, 0));
+    float2 decayedRange = lerp(range, previousRange, TaaClipRangeHistoryWeight);
+    return float2(min(decayedRange.x, range.x), max(decayedRange.y, range.y));
+}
+
+bool ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, out float3 resolvedColor)
+{
+    resolvedColor = 0.0;
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 position = float2(pixel) + TaaSubpixelOffsets[i] - _CameraJitterUv * float2(size);
+        int2 start = int2(floor(position));
+        float2 fraction = frac(position);
+        float3 color = 0.0;
+        float sum = 0.0;
+        [unroll]
+        for (int y = 0; y < 2; ++y)
+        {
+            [unroll]
+            for (int x = 0; x < 2; ++x)
+            {
+                int2 tap = clamp(start + int2(x, y), 0, size - 1);
+                if (_TaaSampledSurfaceGuide.Load(int3(tap, 0)).z != owners[i])
+                    continue;
+
+                float2 weight = lerp(1.0 - fraction, fraction, float2(x, y));
+                float sampleWeight = weight.x * weight.y;
+                color += sampleWeight * max(_TaaCurrentColor.Load(int3(tap, 0)).rgb - TaaStableReflection(tap), 0.0);
+                sum += sampleWeight;
+            }
+        }
+        if (sum <= 1e-5)
+            return false;
+        resolvedColor += 0.25 * color / sum;
+    }
+    return true;
+}
+
+void StoreTaaResult(int2 pixel, float3 history, float3 stableReflection, float alpha, float age, float diagnostics, float2 clipRange)
+{
+    _TaaHistoryOutput[pixel] = float4(history, age);
     _TaaOutput[pixel] = float4(history + stableReflection, alpha);
+    if (_TaaHasStableGuide != 0)
+        _TaaClipRange[pixel] = clipRange;
+    if (_TaaCollectDiagnostics != 0)
+        _TaaDiagnosticsOutput[pixel] = diagnostics;
 }
 
 [numthreads(8, 8, 1)]
@@ -141,11 +294,23 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
     float4 currentGuide = _TaaMotionGuide.Load(int3(pixel, 0));
     float4 sampledGuide = _TaaSampledSurfaceGuide.Load(int3(pixel, 0));
     bool useStableGuide = _TaaHasStableGuide != 0;
+    if (_TaaHasSubpixelCoverage != 0)
+    {
+        float4 owners = _TaaSubpixelOwners.Load(int3(pixel, 0));
+        if (owners.x >= -1.0 && any(owners.yzw != owners.xxx))
+        {
+            float3 resolvedColor;
+            if (ResolveTaaSubpixels(pixel, size, owners, resolvedColor))
+                current.rgb = resolvedColor;
+        }
+    }
+    float3 centerColor = RgbToYCoCg(current.rgb);
+    float2 clipRange = centerColor.xx;
     bool mixedCoverage = useStableGuide && sampledGuide.z != currentGuide.z;
 
     if (_HasValidHistory == 0)
     {
-        StoreTaaResult(pixel, current.rgb, stableReflection, current.a, 0.0);
+        StoreTaaResult(pixel, current.rgb, stableReflection, current.a, 1.0, 0.0, clipRange);
         return;
     }
 
@@ -161,21 +326,41 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
 
     if (reflectionCompatibility <= 0.0)
     {
-        StoreTaaResult(pixel, current.rgb, stableReflection, current.a, 0.0);
+        StoreTaaResult(pixel, current.rgb, stableReflection, current.a, 1.0, 0.0, clipRange);
         return;
     }
 
     float2 prevUv = outputUv - currentGuide.xy;
-    float3 previous;
-    float coverage;
-    if (any(prevUv < 0.0) || any(prevUv > 1.0) ||
-        !TryLoadTaaHistory(prevUv, currentGuide.z, size, previous, coverage))
+    float expectedDepth = useStableGuide ? _TaaExpectedPreviousDepth.Load(int3(pixel, 0)) : 0.0;
+    float4 previous = 0.0;
+    float confidence = 0.0;
+    bool usedNeighbor = false;
+    bool hasHistory = all(prevUv >= 0.0) && all(prevUv <= 1.0) &&
+        TryLoadTaaHistory(_TaaPrevColor, _TaaPrevSurfaceGuide, prevUv, currentGuide.z, expectedDepth, size, false,
+            previous, confidence, usedNeighbor);
+    float clipConfidence = confidence;
+    if (_TaaHasReference != 0 && (!hasHistory || usedNeighbor))
     {
-        StoreTaaResult(pixel, current.rgb, stableReflection, current.a, 0.0);
+        float4 reference;
+        float referenceConfidence;
+        if (TryLoadTaaReference(outputUv, prevUv, currentGuide, size, reference, referenceConfidence))
+        {
+            previous = reference;
+            confidence = referenceConfidence;
+            hasHistory = true;
+        }
+    }
+    if (!hasHistory)
+    {
+        StoreTaaResult(pixel, current.rgb, stableReflection, current.a, 1.0, 0.0, clipRange);
         return;
     }
 
-    if (_TaaStationaryHistoryFrames > 0)
+    float accumulatedFrames = clamp(previous.a, 1.0, 128.0);
+    float nextAge = min(accumulatedFrames + 1.0, 128.0);
+    float accumulationLimit = useStableGuide ? accumulatedFrames / (accumulatedFrames + 1.0) : 1.0;
+    bool canReuseClipRange = _TaaCanReuseClipRange != 0 && clipConfidence == 1.0 && reflectionCompatibility >= 0.99;
+    if (_TaaIsStationaryCamera != 0)
     {
         float4 prevGuide = _TaaPrevSurfaceGuide.Load(int3(pixel, 0));
         float2 transmissionMotion = _TransmissionGuide1.Load(int3(pixel, 0)).xy;
@@ -183,22 +368,23 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
             max(abs(reflectionMotion), abs(transmissionMotion))) * float2(size);
         if (all(maxMotion < 0.01) && all(currentGuide.zw == prevGuide.zw))
         {
-            float historyFrames = (float)_TaaStationaryHistoryFrames;
-            float feedback = min(max(saturate(_TaaFeedback), 0.985), historyFrames / (historyFrames + 1.0));
-            feedback *= saturate(coverage) * reflectionCompatibility;
-            float3 blended = lerp(current.rgb, max(previous, 0.0), feedback);
+            if (canReuseClipRange)
+                clipRange = UpdateTaaClipRange(pixel, clipRange);
+            float feedback = min(max(saturate(_TaaFeedback), 0.985), accumulationLimit) * confidence * reflectionCompatibility;
+            float3 blended = lerp(current.rgb, max(previous.rgb, 0.0), feedback);
             float diagnostics = _TaaCollectDiagnostics != 0 ? round(saturate(feedback) * 31.0) : 0.0;
-            StoreTaaResult(pixel, blended, stableReflection, current.a, diagnostics);
+            StoreTaaResult(pixel, blended, stableReflection, current.a, nextAge, diagnostics, clipRange);
             return;
         }
     }
 
-    float3 centerColor = RgbToYCoCg(max(current.rgb, 0.0));
     float3 minColor = centerColor;
     float3 maxColor = centerColor;
     float3 sumColor = centerColor;
     float3 sumColorSq = centerColor * centerColor;
     float count = 1.0;
+    bool geometricEdge = false;
+    float2 edgeDirection = 0.0;
 
     [unroll]
     for (int y = -1; y <= 1; y++)
@@ -219,6 +405,11 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
                 continue;
 
             mixedCoverage = mixedCoverage || !sameOwner;
+            bool crossesSurface = !sameOwner || (currentGuide.z >= 0.0 &&
+                abs(sampleGuide.w - currentGuide.w) > currentGuide.w * 0.01);
+            geometricEdge = geometricEdge || crossesSurface;
+            if (crossesSurface)
+                edgeDirection += float2(x, y);
             float3 neighbor = RgbToYCoCg(max(_TaaCurrentColor.Load(int3(samplePixel, 0)).rgb - TaaStableReflection(samplePixel), 0.0));
             minColor = min(minColor, neighbor);
             maxColor = max(maxColor, neighbor);
@@ -228,8 +419,21 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    float3 historyColor = max(previous, 0.0);
+    float3 historyColor = max(previous.rgb, 0.0);
     float retainedColor = 1.0;
+    float motionPixels = length(currentGuide.xy * float2(size));
+    if (useStableGuide && geometricEdge)
+    {
+        clipRange = float2(minColor.x, maxColor.x);
+        if (canReuseClipRange)
+        {
+            int2 closest = clamp(int2(floor(prevUv * float2(size))), 0, size - 1);
+            clipRange = UpdateTaaClipRange(closest, clipRange);
+            minColor.x = clipRange.x;
+            maxColor.x = clipRange.y;
+        }
+        mixedCoverage = true;
+    }
     // A single current sample does not define variance or a reliable clipping box.
     if (count > 1.0)
     {
@@ -245,7 +449,22 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
         float3 aabbCenter = (minColor + maxColor) * 0.5;
         float3 aabbExtent = max(maxColor - minColor, 1e-5) * 0.5;
         float3 previousYCoCg = RgbToYCoCg(historyColor);
-        float3 clampedYCoCg = ClipToAabb(previousYCoCg, aabbCenter, aabbExtent);
+        float3 clampedYCoCg = mixedCoverage
+            ? ClipTowardCurrentColor(previousYCoCg, centerColor, minColor, maxColor)
+            : ClipToAabb(previousYCoCg, aabbCenter, aabbExtent);
+        if (useStableGuide && _PointLightConfigurationChanged == 0)
+        {
+            float clampStrength = lerp(1.0, saturate(motionPixels), saturate(clipConfidence * 2.0));
+            if (geometricEdge && canReuseClipRange)
+            {
+                float2 motion = currentGuide.xy * float2(size);
+                float directionLengthSquared = dot(edgeDirection, edgeDirection);
+                float crossingSpeed = directionLengthSquared > 0.0
+                    ? abs(dot(edgeDirection, motion)) * rsqrt(directionLengthSquared) : motionPixels;
+                clampStrength *= saturate(crossingSpeed);
+            }
+            clampedYCoCg = lerp(previousYCoCg, clampedYCoCg, clampStrength);
+        }
         if (_TaaCollectDiagnostics != 0)
         {
             float3 clippingDelta = abs(previousYCoCg - clampedYCoCg);
@@ -255,16 +474,15 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
         historyColor = max(YCoCgToRgb(clampedYCoCg), 0.0);
     }
 
-    float motionPixels = length(currentGuide.xy * float2(size));
     float baseFeedback = saturate(_TaaFeedback);
     float staticFeedback = max(baseFeedback, 0.985);
-    float feedback = lerp(staticFeedback, baseFeedback, saturate(motionPixels)) * saturate(coverage) * reflectionCompatibility;
+    float feedback = min(lerp(staticFeedback, baseFeedback, saturate(motionPixels)), accumulationLimit) * confidence * reflectionCompatibility;
     float3 blended = lerp(current.rgb, historyColor, feedback);
 
     float diagnostics = _TaaCollectDiagnostics != 0
         ? round(saturate(feedback) * 31.0) + round((1.0 - retainedColor) * 31.0) * 32.0
         : 0.0;
-    StoreTaaResult(pixel, blended, stableReflection, current.a, diagnostics);
+    StoreTaaResult(pixel, blended, stableReflection, current.a, nextAge, diagnostics, clipRange);
 }
 
 [numthreads(ANTI_FIREFLY_GROUP_SIZE, ANTI_FIREFLY_GROUP_SIZE, 1)]

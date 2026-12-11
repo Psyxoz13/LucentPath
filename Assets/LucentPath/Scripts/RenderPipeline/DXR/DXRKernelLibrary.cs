@@ -902,7 +902,7 @@ namespace LucentPath.Rendering
         }
 
         public bool DispatchTaa(CommandBuffer cmd, CameraState state, RTHandle current, RTHandle output,
-            bool hasValidHistory, int stationaryHistoryFrames, float feedback)
+            bool hasValidHistory, bool isStationaryCamera, bool canReuseClipRange, float feedback, Matrix4x4 view, Matrix4x4 projection)
         {
             if (_pipelineResources.TaaResolve.Compute == null)
             {
@@ -919,19 +919,41 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(compute, DebugVisualizationModeProperty, (int)state.FrameSettings.DebugVisualization);
             cmd.SetComputeFloatParam(compute, TaaFeedbackProperty, feedback);
             cmd.SetComputeIntParam(compute, TaaCollectDiagnosticsProperty, Debug.isDebugBuild ? 1 : 0);
-            cmd.SetComputeIntParam(compute, TaaStationaryHistoryFramesProperty, stationaryHistoryFrames);
+            cmd.SetComputeIntParam(compute, TaaIsStationaryCameraProperty, isStationaryCamera ? 1 : 0);
+            cmd.SetComputeIntParam(compute, TaaCanReuseClipRangeProperty, canReuseClipRange ? 1 : 0);
+            cmd.SetComputeTextureParam(compute, kernel, TaaClipRangeProperty, (state.TaaClipRange ?? state.SurfaceFastHistory).nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaPrevClipRangeProperty, (state.PrevTaaClipRange ?? state.PrevSurfaceFastHistory).nameID);
+            cmd.SetComputeIntParam(compute, PointLightConfigurationChangedProperty, state.PointLightConfigurationChanged ? 1 : 0);
             cmd.SetComputeTextureParam(compute, kernel, TaaCurrentColorProperty, current.nameID);
+            cmd.SetComputeIntParam(compute, TaaHasSubpixelCoverageProperty, state.TaaSubpixelOwners != null ? 1 : 0);
+            cmd.SetComputeTextureParam(compute, kernel, TaaSubpixelOwnersProperty, (state.TaaSubpixelOwners ?? state.SurfaceSignal.Guide1).nameID);
             cmd.SetComputeTextureParam(compute, kernel, TaaPrevColorProperty, state.PrevResult.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaReferenceColorProperty, (state.TaaReferenceColor ?? state.PrevResult).nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaReferenceGuideProperty,
+                (state.TaaReferenceGuide ?? state.SurfaceSignal.PrevGuide1).nameID);
+            bool hasReference = !isStationaryCamera && state.TaaReferenceSample >= 0 && state.SampleCount - state.TaaReferenceSample >= 2;
+            cmd.SetComputeIntParam(compute, TaaHasReferenceProperty, hasReference ? 1 : 0);
+            if (hasReference)
+            {
+                var worldFromView = view.inverse;
+                cmd.SetComputeMatrixParam(compute, TaaInverseProjectionProperty, projection.inverse);
+                cmd.SetComputeMatrixParam(compute, TaaReferenceClipFromCurrentViewProperty, state.TaaReferenceViewProjection * worldFromView);
+                cmd.SetComputeMatrixParam(compute, TaaReferenceViewFromCurrentViewProperty, state.TaaReferenceView * worldFromView);
+                cmd.SetComputeMatrixParam(compute, TaaPreviousClipFromCurrentViewProperty, state.LastViewProj * worldFromView);
+            }
             cmd.SetComputeIntParam(compute, TaaHasStableGuideProperty, state.StableTaaGuide != null ? 1 : 0);
             cmd.SetComputeTextureParam(compute, kernel, TaaMotionGuideProperty, (state.StableTaaGuide ?? state.SurfaceSignal.Guide1).nameID);
             cmd.SetComputeTextureParam(compute, kernel, TaaPrevSurfaceGuideProperty, (state.PrevStableTaaGuide ?? state.SurfaceSignal.PrevGuide1).nameID);
             cmd.SetComputeTextureParam(compute, kernel, TaaSampledSurfaceGuideProperty, state.SurfaceSignal.Guide1.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaExpectedPreviousDepthProperty,
+                (state.TaaExpectedPreviousDepth ?? state.PrimaryHitDistance).nameID);
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide1Property, state.ReflectionSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide2Property, state.ReflectionSignal.Guide2.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide1Property, state.TransmissionSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameEmissionSumProperty, state.FrameEmissionSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TaaOutputProperty, output.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TaaHistoryOutputProperty, state.FilterPong.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaDiagnosticsOutputProperty, state.TaaDiagnostics.nameID);
 
             var groupsX = Mathf.CeilToInt(state.Width / 8f);
             var groupsY = Mathf.CeilToInt(state.Height / 8f);

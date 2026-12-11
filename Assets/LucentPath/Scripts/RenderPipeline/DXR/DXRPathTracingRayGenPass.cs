@@ -20,6 +20,7 @@ namespace LucentPath.Rendering
         private const int PathPlaneSecondDeltaReflection = 3;
         private static readonly CustomSampler _marker = CustomSampler.Create("LucentPath.DXR.PathTracingRayGen", true);
         private static readonly CustomSampler _primarySampleMarker = CustomSampler.Create("LucentPath.DXR.PrimarySample", true);
+        private static readonly CustomSampler _taaCoverageMarker = CustomSampler.Create("LucentPath.DXR.TaaCoverage", true);
         private static readonly CustomSampler _intersectMarker = CustomSampler.Create("LucentPath.DXR.RTASIntersectResolve", true);
         private static readonly CustomSampler _resolveSecondaryGuidesMarker = CustomSampler.Create("LucentPath.DXR.ResolveSecondaryGuides", true);
         private static readonly CustomSampler _accumulateMarker = CustomSampler.Create("LucentPath.DXR.AccumulateFrame", true);
@@ -33,6 +34,17 @@ namespace LucentPath.Rendering
         {
             _resources = context;
             _kernels = kernels;
+        }
+
+        public void DispatchTaaCoverage(CommandBuffer cmd, CameraState state)
+        {
+            var shader = _resources.PathTracingRayGenShader;
+            cmd.SetRayTracingTextureParam(shader, TaaCoverageCenterGuideProperty, state.StableTaaGuide.nameID);
+            cmd.SetRayTracingTextureParam(shader, TaaCoverageShadingGuideProperty, state.SurfaceSignal.Guide1.nameID);
+            cmd.SetRayTracingTextureParam(shader, TaaSubpixelOwnersWriteProperty, state.TaaSubpixelOwners.nameID);
+            cmd.BeginSample(_taaCoverageMarker);
+            cmd.DispatchRays(shader, "RayGenTaaCoverage", (uint)state.Width, (uint)state.Height, 1);
+            cmd.EndSample(_taaCoverageMarker);
         }
 
         public void Dispatch(
@@ -81,6 +93,8 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingIntParam(shader, WriteStableTaaGuideProperty, state.StableTaaGuide != null ? 1 : 0);
                 cmd.SetRayTracingMatrixParam(shader, InvNonJitteredViewProjMatrixProperty, invNonJitteredViewProj);
                 cmd.SetRayTracingTextureParam(shader, StableTaaGuideProperty, (state.StableTaaGuide ?? state.FilterPing).nameID);
+                cmd.SetRayTracingTextureParam(shader, TaaExpectedPreviousDepthProperty,
+                    (state.TaaExpectedPreviousDepth ?? state.PrimaryHitDistance).nameID);
                 cmd.SetRayTracingIntParam(shader, "_CaptureReblurDistances", captureReblurDistances ? 1 : 0);
                 cmd.SetRayTracingTextureParam(shader, "_ReblurFirstHitDistance",
                     captureReblurDistances ? state.Reblur.FirstHitDistance.nameID : state.ReblurFirstHitDistance.nameID);

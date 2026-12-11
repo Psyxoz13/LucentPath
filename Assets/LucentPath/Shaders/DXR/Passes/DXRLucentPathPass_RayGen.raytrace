@@ -30,6 +30,7 @@ uint _SurfelDedupResolution;
 #include "Assets/LucentPath/Shaders/LucentPathPassShared.hlsl"
 #include "Assets/LucentPath/Shaders/LucentPathCheckerboard.hlsl"
 #include "Assets/LucentPath/Shaders/LucentPathWaveAppend.hlsl"
+#include "Assets/LucentPath/Shaders/LucentPathSubpixelCoverage.hlsl"
 
 RWStructuredBuffer<float> _PathDistances;
 RWTexture2D<float2> _ReblurFirstHitDistance;
@@ -485,6 +486,42 @@ void DxrWritePrimaryGuides(uint2 pixelIndex, Ray primaryRay, RayPayload primaryP
 int _WriteStableTaaGuide;
 float4x4 _InvNonJitteredViewProjMatrix;
 RWTexture2D<float4> _StableTaaGuide;
+RWTexture2D<float> _TaaExpectedPreviousDepth;
+Texture2D<float4> _TaaCoverageCenterGuide;
+Texture2D<float4> _TaaCoverageShadingGuide;
+RWTexture2D<float4> _TaaSubpixelOwnersWrite;
+
+[shader("raygeneration")]
+void RayGenTaaCoverage()
+{
+    int2 pixel = int2(DispatchRaysIndex().xy);
+    int2 size = int2(_Width, _Height);
+    float centerOwner = _TaaCoverageCenterGuide.Load(int3(pixel, 0)).z;
+    bool hasEdge = centerOwner != _TaaCoverageShadingGuide.Load(int3(pixel, 0)).z;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            int2 tap = clamp(pixel + int2(x, y), 0, size - 1);
+            hasEdge = hasEdge || _TaaCoverageCenterGuide.Load(int3(tap, 0)).z != centerOwner;
+        }
+    }
+    float4 owners = -2.0;
+    if (hasEdge)
+    {
+        [loop]
+        for (int i = 0; i < 4; ++i)
+        {
+            float2 uv = (float2(pixel) + 0.5 + TaaSubpixelOffsets[i]) / float2(size);
+            Ray ray = GenerateCameraRayFromUv(uv, _InvNonJitteredViewProjMatrix);
+            RayPayload hit = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
+            owners[i] = GetRayPayloadHit(hit) != 0u ? float(GetRayPayloadInstanceId(hit)) : -1.0;
+        }
+    }
+    _TaaSubpixelOwnersWrite[pixel] = owners;
+}
 
 void DxrWriteStableTaaGuide(uint2 pixel)
 {
@@ -494,6 +531,7 @@ void DxrWriteStableTaaGuide(uint2 pixel)
     if (GetRayPayloadHit(payload) == 0u)
     {
         _StableTaaGuide[pixel] = DxrMakeSkyGuide(uv, ray).guide1;
+        _TaaExpectedPreviousDepth[pixel] = 0.0;
         return;
     }
 
@@ -503,6 +541,7 @@ void DxrWriteStableTaaGuide(uint2 pixel)
     float2 prevUv = DxrSelectValidProjectedUv(DxrProjectWorldToUvWithValidity(prevPosition, _PrevViewProjMatrix));
     float viewDepth = abs(mul(_ViewMatrix, float4(position, 1.0)).z);
     _StableTaaGuide[pixel] = float4(uv - prevUv, float(hit.instanceId), viewDepth);
+    _TaaExpectedPreviousDepth[pixel] = -mul(_PrevViewMatrix, float4(prevPosition, 1.0)).z;
 }
 
 PathState DxrCreateInitialPathState(uint2 pixelIndex, uint pathIndex)
