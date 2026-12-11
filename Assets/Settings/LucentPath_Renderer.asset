@@ -40,7 +40,7 @@ MonoBehaviour:
   FxaaShader: {fileID: 4800000, guid: db4c1057661b423c9a1c952c77de53fd, type: 3}
   BloomShader: {fileID: 4800000, guid: 7d017dfa7245498cadf919d37062e3d6, type: 3}
   DlssSettings:
-    Quality: 0
+    Quality: 1
     IsSceneViewAllowed: 1
     IsDisableWhenDebugViewIsEnabled: 1
     IsFallbackToNativeWhenUnavailable: 0
@@ -72,10 +72,10 @@ MonoBehaviour:
     MotionVectorScaleY: 1
     ProjectId: 123
   StreamlineSettings:
-    ReflexMode: 2
-    FrameGeneration: 2
-    IsStreamlineEnabled: 0
-    IsDlssRayReconstructionEnabled: 0
+    ReflexMode: 0
+    FrameGeneration: 0
+    IsStreamlineEnabled: 1
+    IsDlssRayReconstructionEnabled: 1
     IsSceneViewAllowed: 1
     IsFallbackToUnityDlssOrNative: 0
     IsWarnWhenUnavailable: 1
@@ -102,7 +102,7 @@ MonoBehaviour:
     SamplesPerPixel: 1
     SurfaceBounces: 3
     ReflectionBounces: 4
-    TransmissionBounces: 5
+    TransmissionBounces: 4
     RussianRouletteStart: 2
     IsEnvironmentNee: 1
     LightNeeRisCandidates: 1
@@ -179,10 +179,10 @@ MonoBehaviour:
     IsDebugView: 0
   CheckerboardSettings:
     IsEnabled: 1
-    ReconstructionRadius: 2
+    ReconstructionRadius: 1
     NeighborNormalThreshold: 0.9
     NeighborDepthThreshold: 0.1
-    FullRateHistoryFrames: 16
+    FullRateHistoryFrames: 21
   TaaSettings:
     IsEnabled: 1
     IsProjectionJitterEnabled: 1

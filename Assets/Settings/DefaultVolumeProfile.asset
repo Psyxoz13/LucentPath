@@ -160,7 +160,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentSamplingVolume
   active: 1
   SamplesPerPixel:
-    m_OverrideState: 1
+    m_OverrideState: 0
     m_Value: 1
 --- !u!114 &-6335409530604852063
 MonoBehaviour:
@@ -354,13 +354,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentNativeDenoiserVolume
   active: 1
   SurfaceLatePasses:
-    m_OverrideState: 1
+    m_OverrideState: 0
     m_Value: 4
   ReflectionLatePasses:
-    m_OverrideState: 1
+    m_OverrideState: 0
     m_Value: 4
   TransmissionLatePasses:
-    m_OverrideState: 1
+    m_OverrideState: 0
     m_Value: 4
 --- !u!114 &-1410297666881709256
 MonoBehaviour:
@@ -964,13 +964,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentLightPathsVolume
   active: 1
   SurfaceBounces:
-    m_OverrideState: 1
+    m_OverrideState: 0
     m_Value: 3
   ReflectionBounces:
-    m_OverrideState: 1
+    m_OverrideState: 0
     m_Value: 4
   TransmissionBounces:
-    m_OverrideState: 1
+    m_OverrideState: 0
     m_Value: 5
 --- !u!114 &6940869943325143175
 MonoBehaviour:
