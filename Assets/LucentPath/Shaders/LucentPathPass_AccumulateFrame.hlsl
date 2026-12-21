@@ -1646,10 +1646,34 @@ void CSAccumulateFrame(uint3 id : SV_DispatchThreadID)
 [numthreads(8, 8, 1)]
 void CSAccumulateFrameSpecular(uint3 id : SV_DispatchThreadID)
 {
+    if (_UseSecondaryCompaction != 0 && id.x < (uint)_Width && id.y < (uint)_Height)
+    {
+        float reflectionId = _ReflectionGuide1.Load(int3(id.xy, 0)).z;
+        float transmissionId = _TransmissionGuide1.Load(int3(id.xy, 0)).z;
+        if (reflectionId >= 0.0 || transmissionId >= 0.0)
+            return;
+    }
     AccumulateFrameBody(id);
 }
 
 #if defined(LUCENT_ACCUMULATE_SPECULAR)
+
+bool IsTransmissionNeighborhoodEmpty(int2 pixel)
+{
+    if (any(pixel < SPATIAL_VARIANCE_RADIUS) ||
+        any(pixel + SPATIAL_VARIANCE_RADIUS >= int2(_Width, _Height)))
+        return false;
+
+    uint nonzero = 0u;
+    [loop]
+    for (int y = -SPATIAL_VARIANCE_RADIUS; y <= SPATIAL_VARIANCE_RADIUS; ++y)
+    {
+        [unroll]
+        for (int x = -SPATIAL_VARIANCE_RADIUS; x <= SPATIAL_VARIANCE_RADIUS; ++x)
+            nonzero |= any(_FrameTransmissionSignalSum.Load(int3(pixel + int2(x, y), 0)).rgb != 0.0) ? 1u : 0u;
+    }
+    return nonzero == 0u;
+}
 
 void AccumulateSecondaryCompacted(uint2 pixel)
 {
@@ -1712,6 +1736,12 @@ void AccumulateSecondaryCompacted(uint2 pixel)
 
     int transmissionVarianceRadius = GetSpatialVarianceRadius(transmissionMoments);
 
+    if (!transmissionHistoryAccepted && currentTransmissionGuide1.z < 0.0 &&
+        all(currentTransmission.rgb == 0.0))
+    {
+        if (IsTransmissionNeighborhoodEmpty(pixelInt))
+            transmissionVarianceRadius = 0;
+    }
     float4 zeroGuide = float4(0.0, 0.0, 0.0, 0.0);
     SpatialNeighborhoodStats spatialNeighborhood = ComputeSpatialNeighborhoodStats(
         pixelInt,
