@@ -1650,7 +1650,7 @@ void CSAccumulateFrameSpecular(uint3 id : SV_DispatchThreadID)
     {
         float reflectionId = _ReflectionGuide1.Load(int3(id.xy, 0)).z;
         float transmissionId = _TransmissionGuide1.Load(int3(id.xy, 0)).z;
-        if (reflectionId >= 0.0 || transmissionId >= 0.0)
+        if (ShouldCompactSecondary(reflectionId, transmissionId))
             return;
     }
     AccumulateFrameBody(id);
