@@ -394,6 +394,9 @@ bool CheckerboardResolveNeighborValid(float4 centerGuide0, float4 centerGuide1, 
     if (centerGuide1.z != sampleGuide1.z)
         return false;
 
+    if (IsSkyGuide(centerGuide0) || IsSkyGuide(sampleGuide0))
+        return IsSkyGuide(centerGuide0) && IsSkyGuide(sampleGuide0);
+
     float normalAgreement = dot(normalize(centerGuide0.xyz), normalize(sampleGuide0.xyz));
     if (normalAgreement < _CheckerboardNeighborNormalThreshold)
         return false;
@@ -409,10 +412,10 @@ bool CheckerboardResolveNeighborValid(float4 centerGuide0, float4 centerGuide1, 
 [numthreads(8, 8, 1)]
 void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
 {
-    if (_EnableCheckerboard == 0)
+    if (_EnableCheckerboard == 0 && _AdaptiveWidth == 0)
         return;
 
-    uint2 pixel = uint2(id.x * 2u + ((id.y + (uint)_FrameParity + 1u) & 1u), id.y);
+    uint2 pixel = _AdaptiveWidth > 0 ? id.xy : uint2(id.x * 2u + ((id.y + (uint)_FrameParity + 1u) & 1u), id.y);
     if (pixel.x >= (uint)_Width || pixel.y >= (uint)_Height)
         return;
 
@@ -438,46 +441,69 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
     float reflectionWeight = 0.0;
 
     int radius = clamp(_CheckerboardReconstructionRadius, 1, 3);
+    bool checkerboard = _EnableCheckerboard != 0;
+    uint validCrossTaps = 0u;
+    float depthRange = max(centerGuide0.w, 1e-4) * _CheckerboardNeighborDepthThreshold;
     [loop]
-    for (int y = -radius; y <= radius; y++)
+    for (int passIndex = checkerboard ? 0 : 1; passIndex < 2; passIndex++)
     {
+        bool crossOnly = passIndex == 0;
+        int extent = crossOnly ? 1 : radius;
         [loop]
-        for (int x = -radius; x <= radius; x++)
+        for (int y = -extent; y <= extent; y++)
         {
-            if (x == 0 && y == 0)
-                continue;
-
-            int2 samplePixel = int2(pixel) + int2(x, y);
-            if (samplePixel.x < 0 || samplePixel.y < 0 || samplePixel.x >= _Width || samplePixel.y >= _Height)
-                continue;
-
-            if (!CheckerboardShadePixel(uint2(samplePixel)))
-                continue;
-
-            float4 sampleGuide0 = _Guide0.Load(int3(samplePixel, 0));
-            float4 sampleGuide1 = _Guide1.Load(int3(samplePixel, 0));
-            if (!CheckerboardResolveNeighborValid(centerGuide0, centerGuide1, sampleGuide0, sampleGuide1))
-                continue;
-
-            float4 surfaceSample = _FrameSurfaceSignalSum[samplePixel];
-            float4 sampleShadowSums = _FrameShadowSum[samplePixel];
-            surfaceSum += surfaceSample;
-            if (sampleShadowSums.a >= 0.0)
+            int span = crossOnly ? 1 - abs(y) : extent;
+            [loop]
+            for (int x = -span; x <= span; x += (crossOnly ? 2 : 1))
             {
-                sameSurfaceSum += surfaceSample;
-                sameSurfaceWeight += 1.0;
+                if (!crossOnly && (abs(x) + abs(y) <= (checkerboard ? 1 : 0)))
+                    continue;
+
+                int2 samplePixel = int2(pixel) + int2(x, y);
+                if (samplePixel.x < 0 || samplePixel.y < 0 || samplePixel.x >= _Width || samplePixel.y >= _Height)
+                    continue;
+
+                if (!CheckerboardShadePixel(uint2(samplePixel)))
+                    continue;
+
+                float4 sampleGuide0 = _Guide0.Load(int3(samplePixel, 0));
+                float4 sampleGuide1 = _Guide1.Load(int3(samplePixel, 0));
+                if (!CheckerboardResolveNeighborValid(centerGuide0, centerGuide1, sampleGuide0, sampleGuide1))
+                    continue;
+
+                float weight = 1.0;
+                if (checkerboard)
+                {
+                    float depthDelta = abs(centerGuide0.w - sampleGuide0.w);
+                    float depthWeight = IsSkyGuide(centerGuide0) ? 1.0 : depthRange / (depthRange + depthDelta);
+                    weight = depthWeight / float(x * x + y * y);
+                }
+
+                float4 surfaceSample = _FrameSurfaceSignalSum[samplePixel] * weight;
+                float4 sampleShadowSums = _FrameShadowSum[samplePixel];
+                surfaceSum += surfaceSample;
+                if (sampleShadowSums.a >= 0.0)
+                {
+                    sameSurfaceSum += surfaceSample;
+                    sameSurfaceWeight += weight;
+                }
+                int3 sampleAddress = int3(samplePixel, 0);
+                if (IsSkyGuide(_ReflectionGuide0.Load(sampleAddress)) == centerReflectionSky &&
+                    (!matchReflectedIdentity || all(_ReflectionGuide1.Load(sampleAddress).zw == reflectedIdentity)))
+                {
+                    reflectionSum += _FrameReflectionSignalSum[samplePixel] * weight;
+                    reflectionWeight += weight;
+                    if (crossOnly && sampleShadowSums.a >= 0.0)
+                        validCrossTaps++;
+                }
+                transmissionSum += _FrameTransmissionSignalSum[samplePixel] * weight;
+                shadowSum += sampleShadowSums.r * weight;
+                weightSum += weight;
             }
-            int3 sampleAddress = int3(samplePixel, 0);
-            if (IsSkyGuide(_ReflectionGuide0.Load(sampleAddress)) == centerReflectionSky &&
-                (!matchReflectedIdentity || all(_ReflectionGuide1.Load(sampleAddress).zw == reflectedIdentity)))
-            {
-                reflectionSum += _FrameReflectionSignalSum[samplePixel];
-                reflectionWeight += 1.0;
-            }
-            transmissionSum += _FrameTransmissionSignalSum[samplePixel];
-            shadowSum += sampleShadowSums.r;
-            weightSum += 1.0;
         }
+
+        if (validCrossTaps == 4u)
+            break;
     }
 
     if (weightSum < 1e-5)

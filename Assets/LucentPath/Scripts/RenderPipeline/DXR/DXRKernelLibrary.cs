@@ -759,7 +759,7 @@ namespace LucentPath.Rendering
 
             var checkerboardSettings = _pipelineResources.Asset.CheckerboardSettings;
 
-            if (checkerboardSettings.IsEnabled == false)
+            if (!state.UsesAdaptiveMask && !checkerboardSettings.IsEnabled)
             {
                 return;
             }
@@ -790,7 +790,8 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide1Property, state.ReflectionSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide2Property, state.ReflectionSignal.Guide2.nameID);
 
-            DispatchCompute(cmd, _pipelineResources.CheckerboardResolve, Mathf.CeilToInt(state.Width / 16f), groupsY);
+            DispatchCompute(cmd, _pipelineResources.CheckerboardResolve,
+                state.UsesAdaptiveMask ? groupsX : Mathf.CeilToInt(state.Width / 16f), groupsY);
         }
 
         public void DispatchAccumulateFrame(CommandBuffer cmd, CameraState state, int groupsX, int groupsY)

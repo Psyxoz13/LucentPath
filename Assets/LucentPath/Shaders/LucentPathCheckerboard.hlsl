@@ -2,10 +2,20 @@
 #define LUCENT_PATH_CHECKERBOARD_INCLUDED
 
 int _EnableCheckerboard;
+int _AdaptiveWidth;
+int _AdaptiveFullRate;
+#ifndef LUCENT_DXR_ONLY
+StructuredBuffer<uint> _AdaptiveRead;
+#endif
 int _FrameParity;
 int _CheckerboardFullRateHistoryFrames;
 int _CheckerboardPromotionPhase;
 Texture2D<float4> _CheckerboardHistoryMoments;
+
+uint AdaptivePixelSlot(uint2 pixel)
+{
+    return 18u + pixel.y * (uint)_AdaptiveWidth + pixel.x;
+}
 
 bool CheckerboardShadeThisFrame(uint2 pixel, int frameParity)
 {
@@ -20,12 +30,11 @@ bool IsCheckerboardHistoryYoung(uint2 pixel)
 
 bool CheckerboardShadePixel(uint2 pixel)
 {
-    if (_EnableCheckerboard == 0)
-    {
-        return true;
-    }
-
-    if (CheckerboardShadeThisFrame(pixel, _FrameParity))
+#ifndef LUCENT_DXR_ONLY
+    if (_AdaptiveWidth > 0)
+        return _AdaptiveRead[AdaptivePixelSlot(pixel)] != 0u;
+#endif
+    if (_AdaptiveFullRate != 0 || _EnableCheckerboard == 0 || CheckerboardShadeThisFrame(pixel, _FrameParity))
         return true;
 
     if (_CheckerboardPromotionPhase > 0)

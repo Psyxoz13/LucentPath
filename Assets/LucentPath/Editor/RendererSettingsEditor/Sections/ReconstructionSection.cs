@@ -2,42 +2,63 @@ using UnityEngine.UIElements;
 
 namespace LucentPath.EditorUi.RendererSettings
 {
-    internal class CheckerboardCard : RendererSettingsEditorCardBase
+    internal sealed partial class RenderProfileSection
     {
-        public CheckerboardCard(LucentPathRendererSettingsEditor editor)
-            : base(
-                editor,
-                "Checkerboard Shading",
-                "Shades a per-frame checkerboard half of the screen and reconstructs the off-half from current-frame neighbours before the denoiser. Halves primary-NEE and bounce-ray cost; primary geometry and guides stay full-res.")
-        { }
-
-        public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
+        private sealed class CheckerboardDefaultsCard : SparseSamplingCard
         {
-            var settings = Asset.CheckerboardSettings;
-
-            if (settings == null)
+            public CheckerboardDefaultsCard(LucentPathRendererSettingsEditor editor)
+                : base(editor, "Checkerboard")
             {
-                return;
             }
 
-            AddToggleField(parent, "Enabled", () => settings.IsEnabled, value => settings.IsEnabled = value,
-                "Shade only a per-frame checkerboard half of the screen; the off-half skips primary NEE and bounce rays and is reconstructed spatially from current-frame neighbours before temporal accumulation. Off = default.");
+            public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
+            {
+                var checkerboard = Asset.CheckerboardSettings;
+                AddToggleField(parent, "Enabled", () => checkerboard.IsEnabled, value => checkerboard.IsEnabled = value,
+                    "With Adaptive Sampling, shade only the current diagonal after budget allocation. A 55% budget shades about 27.5% of the frame.");
+                RegisterConditionalElement(AddIntSliderField(parent, "Full Rate (frames)",
+                    () => checkerboard.FullRateHistoryFrames, value => checkerboard.FullRateHistoryFrames = value, 0, 64,
+                    "Shade pixels with shorter history every frame. Adaptive Sampling uses its own age threshold."),
+                    () => checkerboard.IsEnabled && !Asset.SamplerSettings.Adaptive.IsEnabled);
+                AddReconstructionSettings(parent, () => checkerboard.IsEnabled);
+            }
+        }
 
-            RegisterConditionalElement(AddIntSliderField(parent, "Full-Rate History Frames",
-                () => settings.FullRateHistoryFrames, value => settings.FullRateHistoryFrames = value, 0, 64,
-                "Pixels whose accumulated history is shorter than this many samples are shaded every frame instead of every other frame, so disocclusions and camera cuts converge at full rate while converged areas keep the checkerboard saving. 0 = plain checkerboard."), () => settings.IsEnabled);
+        private abstract class SparseSamplingCard : RendererSettingsEditorCardBase
+        {
+            protected SparseSamplingCard(LucentPathRendererSettingsEditor editor, string title)
+                : base(editor, title, string.Empty)
+            {
+            }
 
-            RegisterConditionalElement(AddIntSliderField(parent, "Reconstruction Radius",
-                () => settings.ReconstructionRadius, value => settings.ReconstructionRadius = value, 1, 3,
-                "Neighbourhood radius (in pixels) the resolve pass gathers shaded on-half neighbours from when filling an off-half pixel. Larger = more candidate neighbours (more stable fill) at the cost of a wider gather."), () => settings.IsEnabled);
+            protected static void AddHeading(VisualElement parent, string text)
+            {
+                var heading = new Label(text);
+                heading.style.unityFontStyleAndWeight = UnityEngine.FontStyle.Bold;
+                heading.style.marginTop = 16;
+                heading.style.marginBottom = 6;
+                parent.Add(heading);
+            }
 
-            RegisterConditionalElement(AddFloatSliderField(parent, "Neighbor Normal Threshold",
-                () => settings.NeighborNormalThreshold, value => settings.NeighborNormalThreshold = value, 0f, 1f,
-                "Minimum normal agreement a shaded neighbour must have with the reconstructed pixel to contribute. Higher = more edge-aware fill (rejects neighbours across normal discontinuities)."), () => settings.IsEnabled);
+            protected void AddReconstructionSettings(VisualElement parent, System.Func<bool> isVisible)
+            {
+                var settings = Asset.CheckerboardSettings;
+                var group = new VisualElement();
+                parent.Add(group);
+                RegisterConditionalElement(group, isVisible);
+                AddHeading(group, "Reconstruction");
+                AddIntSliderField(group, "Search Radius (px)",
+                    () => settings.ReconstructionRadius, value => settings.ReconstructionRadius = value, 1, 3,
+                    "Maximum search radius in pixels. Checkerboard expands the search only when one or more adjacent samples are missing or incompatible.");
 
-            RegisterConditionalElement(AddMinFloatField(parent, "Neighbor Depth Threshold",
-                () => settings.NeighborDepthThreshold, value => settings.NeighborDepthThreshold = value, 1e-4f,
-                "Maximum relative depth difference a shaded neighbour may have to contribute. Lower = more edge-aware fill (rejects neighbours across depth discontinuities)."), () => settings.IsEnabled);
+                AddFloatSliderField(group, "Min Normal Similarity",
+                    () => settings.NeighborNormalThreshold, value => settings.NeighborNormalThreshold = value, 0f, 1f,
+                    "Minimum normal agreement a shaded neighbour must have with the reconstructed pixel to contribute. Higher = more edge-aware fill (rejects neighbours across normal discontinuities).");
+
+                AddMinFloatField(group, "Max Relative Depth Gap",
+                    () => settings.NeighborDepthThreshold, value => settings.NeighborDepthThreshold = value, 1e-4f,
+                    "Maximum relative depth difference a shaded neighbour may have to contribute. Lower = more edge-aware fill (rejects neighbours across depth discontinuities).");
+            }
         }
     }
 }

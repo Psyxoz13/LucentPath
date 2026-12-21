@@ -20,8 +20,7 @@ namespace LucentPath.EditorUi.RendererSettings
                     new LightingCard(editor),
                     new SubsurfaceCard(editor),
                     new SurfaceBiasCard(editor),
-                    new RadianceCacheCard(editor),
-                    new CheckerboardCard(editor)
+                    new RadianceCacheCard(editor)
                 })
         { }
     }

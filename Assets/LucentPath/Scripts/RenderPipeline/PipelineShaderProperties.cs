@@ -164,6 +164,15 @@ namespace LucentPath.Rendering
         public static readonly int TaaHasReferenceProperty = Shader.PropertyToID("_TaaHasReference");
         public static readonly int TaaClipRangeProperty = Shader.PropertyToID("_TaaClipRange");
         public static readonly int TaaHasSubpixelCoverageProperty = Shader.PropertyToID("_TaaHasSubpixelCoverage");
+        public static readonly int AdaptiveReadProperty = Shader.PropertyToID("_AdaptiveRead");
+        public static readonly int AdaptiveWriteProperty = Shader.PropertyToID("_AdaptiveWrite");
+        public static readonly int AdaptiveWidthProperty = Shader.PropertyToID("_AdaptiveWidth");
+        public static readonly int AdaptiveBudgetProperty = Shader.PropertyToID("_AdaptiveBudget");
+        public static readonly int AdaptiveFullRateProperty = Shader.PropertyToID("_AdaptiveFullRate");
+        public static readonly int AdaptiveWeightsProperty = Shader.PropertyToID("_AdaptiveWeights");
+        public static readonly int AdaptiveBaseBudgetProperty = Shader.PropertyToID("_AdaptiveBaseBudget");
+        public static readonly int AdaptiveThinCoverageProperty = Shader.PropertyToID("_AdaptiveThinCoverage");
+        public static readonly int AdaptiveRotationProperty = Shader.PropertyToID("_AdaptiveRotation");
         public static readonly int TaaSubpixelOwnersProperty = Shader.PropertyToID("_TaaSubpixelOwners");
         public static readonly int TaaSubpixelOwnersWriteProperty = Shader.PropertyToID("_TaaSubpixelOwnersWrite");
         public static readonly int TaaCoverageCenterGuideProperty = Shader.PropertyToID("_TaaCoverageCenterGuide");

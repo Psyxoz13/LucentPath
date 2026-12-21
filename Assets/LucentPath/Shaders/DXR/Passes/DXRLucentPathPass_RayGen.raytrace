@@ -85,14 +85,52 @@ uint DeltaReflectionPayloadOffset(uint slot)
     return (uint)_Width * (uint)_Height * 4u + slot * 36u;
 }
 
-void AppendDeltaReflectionPath(uint pathIndex, RayPayload payload)
+void StorePrimaryPayload(uint slot, RayPayload payload)
 {
-    uint slot = LucentWaveAppendSlot(_DeltaReflectionArgs, 0u, true);
-    _DeltaReflectionPrimaryHits.Store(slot * 4u, pathIndex);
     uint offset = DeltaReflectionPayloadOffset(slot);
     _DeltaReflectionPrimaryHits.Store4(offset, uint4(payload.g0, payload.g1, payload.g2, payload.g3));
     _DeltaReflectionPrimaryHits.Store4(offset + 16u, uint4(payload.g4, payload.g5, payload.g6, payload.g7));
     _DeltaReflectionPrimaryHits.Store(offset + 32u, payload.g8);
+}
+
+RayPayload LoadPrimaryPayload(uint slot)
+{
+    uint offset = DeltaReflectionPayloadOffset(slot);
+    uint4 lo = _DeltaReflectionPrimaryHits.Load4(offset);
+    uint4 hi = _DeltaReflectionPrimaryHits.Load4(offset + 16u);
+    RayPayload payload;
+    payload.g0 = lo.x;
+    payload.g1 = lo.y;
+    payload.g2 = lo.z;
+    payload.g3 = lo.w;
+    payload.g4 = hi.x;
+    payload.g5 = hi.y;
+    payload.g6 = hi.z;
+    payload.g7 = hi.w;
+    payload.g8 = _DeltaReflectionPrimaryHits.Load(offset + 32u);
+    return payload;
+}
+
+int _AdaptiveBudget;
+int _AdaptiveBaseBudget;
+
+bool DxrUsesAdaptiveCoverage()
+{
+    return _AdaptiveWidth > 0 && _AdaptiveBaseBudget < _AdaptiveBudget;
+}
+
+bool DxrUseCachedPrimary()
+{
+    return DxrUsesAdaptiveCoverage() && _WritePrimaryGuides != 0 && _UseFrameCameraJitter != 0 &&
+        (_IsOrthographic != 0 || _CameraApertureRadius <= 0.0 || _CameraFocusDistance <= 0.0);
+}
+
+void AppendDeltaReflectionPath(uint pathIndex, RayPayload payload)
+{
+    uint slot = LucentWaveAppendSlot(_DeltaReflectionArgs, 0u, true);
+    _DeltaReflectionPrimaryHits.Store(slot * 4u, pathIndex);
+    if (!DxrUseCachedPrimary())
+        StorePrimaryPayload(slot, payload);
 }
 
 #define LUCENT_PATH_HAS_DXR_FINALIZE 1
@@ -365,10 +403,17 @@ void DxrApplyPrimaryReflectionSkySplit(uint2 pixel, Ray ray, SurfaceData surface
         return;
     }
 
-    Ray reflectionRay = BuildPrimaryReflectionRay(ray, surface);
-    RayPayload reflectionPayload = TraceScene(reflectionRay.origin, reflectionRay.direction, _SurfaceBias, max(reflectionRay.maxDistance, EPSILON), RAY_FLAG_NONE, 1u);
-    if (GetRayPayloadHit(reflectionPayload) != 0u)
+    bool reuseGuide = DxrUseCachedPrimary();
+    if (reuseGuide && !HasPrimarySkyReflectionGuide(pixel))
         return;
+
+    Ray reflectionRay = BuildPrimaryReflectionRay(ray, surface);
+    if (!reuseGuide)
+    {
+        RayPayload reflectionPayload = TraceScene(reflectionRay.origin, reflectionRay.direction, _SurfaceBias, max(reflectionRay.maxDistance, EPSILON), RAY_FLAG_NONE, 1u);
+        if (GetRayPayloadHit(reflectionPayload) != 0u)
+            return;
+    }
 
     float3 wo = SafeNormalize(-ray.direction, surface.normal);
     float primaryReflectionEnvLod = saturate(SurfaceGuideRoughness(surface)) * (float)_EnvironmentMaxMip;
@@ -491,13 +536,143 @@ Texture2D<float4> _TaaCoverageCenterGuide;
 Texture2D<float4> _TaaCoverageShadingGuide;
 RWTexture2D<float4> _TaaSubpixelOwnersWrite;
 
-[shader("raygeneration")]
-void RayGenTaaCoverage()
+RWStructuredBuffer<uint> _AdaptiveWrite;
+float4 _AdaptiveWeights;
+int _AdaptiveThinCoverage;
+uint _AdaptiveRotation;
+
+uint AdaptiveRank(uint rank, uint count, uint seed)
+{
+    if (count < 2u)
+        return 0u;
+    uint mask = 0xffffffffu >> (31u - (uint)firstbithigh(count - 1u));
+    [loop]
+    do
+    {
+        rank = LaineKarrasPermutation(rank, seed) & mask;
+    }
+    while (rank >= count);
+    return rank;
+}
+
+Texture2D<float4> _PrevGuide0;
+Texture2D<float4> _PrevGuide1;
+
+static const uint ADAPTIVE_BASE = 0xffffffffu;
+
+bool AdaptiveBasePixel(uint2 pixel, out uint order)
+{
+    uint2 size = uint2(_Width, _Height);
+    uint2 evenSize = size & ~1u;
+    uint count = size.x * size.y;
+    uint fullCount = evenSize.x * evenSize.y;
+    uint complete = fullCount >> 2u;
+    uint budget = (uint)_AdaptiveBaseBudget;
+    uint fullBudget = budget;
+    order = 0u;
+    if (fullCount != count)
+    {
+        uint border = count - fullCount;
+        uint borderBudget = (uint)round(float(budget) * (float(border) / float(count)));
+        uint minimum = budget >= (count + 1u) / 2u ? 2u * complete : complete;
+        borderBudget = clamp(borderBudget, budget - min(budget, fullCount), budget - minimum);
+        if (any(pixel >= evenSize))
+        {
+            uint index = pixel.y >= evenSize.y ? (size.x & 1u) * evenSize.y + pixel.x : pixel.y;
+            uint phase = ((_AdaptiveRotation % border) * borderBudget) % border;
+            return (index + phase) % border < borderBudget;
+        }
+        fullBudget -= borderBudget;
+    }
+
+    uint block = (pixel.y >> 1u) * (size.x >> 1u) + (pixel.x >> 1u);
+    uint seed = Hash(block);
+    uint x = pixel.x & 1u;
+    uint y = pixel.y & 1u;
+    uint axis = (seed & 1u) != 0u ? x : y;
+    uint side = axis ^ ((seed >> 2u) & 1u);
+    uint lane = (seed & 1u) == 0u ? x : y;
+    uint halfIndex = side ^ (_AdaptiveRotation & 1u);
+    order = 2u * halfIndex + (lane ^ (((seed >> 1u) + (_AdaptiveRotation >> 1u)) & 1u));
+
+    uint start = order * complete;
+    if (fullBudget <= start)
+        return false;
+    if (fullBudget >= start + complete)
+        return true;
+    return AdaptiveRank(block, complete, Hash(_AdaptiveRotation >> 2u)) < fullBudget - start;
+}
+
+bool AdaptiveHistoryAge(uint2 pixel, float4 guide1, out float age)
+{
+    age = 0.0;
+    float2 size = float2(_Width, _Height);
+    float2 uv = GetHistoryUv((float2(pixel) + 0.5) / size, guide1.xy);
+    if (!all(uv >= 0.0) || !all(uv <= 1.0))
+        return false;
+
+    int3 address = int3(min(int2(uv * size), int2(_Width - 1, _Height - 1)), 0);
+    if (any(_PrevGuide1.Load(address).zw != guide1.zw))
+        return false;
+
+    float4 guide0 = _Guide0[pixel];
+    float4 previous = _PrevGuide0.Load(address);
+    float expected = max(guide0.w + _Guide2[pixel].w, 1e-4);
+    if (abs(previous.w - expected) > _TemporalDepthRejectThreshold * expected ||
+        dot(previous.xyz, guide0.xyz) < _TemporalNormalRejectThreshold)
+        return false;
+
+    age = _IndirectClampHistoryMomentsSurface.Load(address).z;
+    return true;
+}
+
+uint AdaptiveCategory(uint2 pixel, uint order, float4 guide1, bool thin, bool edge)
+{
+    float age = 0.0;
+    if (_HasValidHistory != 0 && guide1.z >= 0.0)
+    {
+        if (!AdaptiveHistoryAge(pixel, guide1, age))
+            return 0u;
+    }
+    bool young = _CheckerboardFullRateHistoryFrames > 0 && age < float(_CheckerboardFullRateHistoryFrames);
+    uint group = thin ? 0u : (edge ? 1u : (young && guide1.z >= 0.0 ? 2u : 3u));
+    bool halfRate = (uint)_AdaptiveBaseBudget * 2u >= (uint)_Width * (uint)_Height;
+    uint tier = order <= (halfRate ? 2u : 1u) ? 0u : 4u;
+    return 1u + tier + group;
+}
+
+float4 DxrTraceCoverage(int2 pixel, int2 size)
+{
+    float4 owners;
+    [loop]
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 uv = (float2(pixel) + 0.5 + TaaSubpixelOffsets[i]) / float2(size);
+        Ray ray = GenerateCameraRayFromUv(uv, _InvNonJitteredViewProjMatrix);
+        RayPayload hit = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
+        owners[i] = GetRayPayloadHit(hit) != 0u ? float(GetRayPayloadInstanceId(hit)) : -1.0;
+    }
+    return owners;
+}
+
+void DxrClassifyCoverage(bool writeOwners)
 {
     int2 pixel = int2(DispatchRaysIndex().xy);
     int2 size = int2(_Width, _Height);
+    uint order = 0u;
+    bool classify = DxrUsesAdaptiveCoverage();
+    if (classify && AdaptiveBasePixel(pixel, order))
+    {
+        _AdaptiveWrite[AdaptivePixelSlot(pixel)] = ADAPTIVE_BASE;
+        classify = false;
+    }
+    if (!classify && !writeOwners)
+        return;
     float centerOwner = _TaaCoverageCenterGuide.Load(int3(pixel, 0)).z;
-    bool hasEdge = centerOwner != _TaaCoverageShadingGuide.Load(int3(pixel, 0)).z;
+    float4 shadingGuide = _TaaCoverageShadingGuide.Load(int3(pixel, 0));
+    float shadingOwner = shadingGuide.z;
+    bool ownerMismatch = centerOwner != shadingOwner;
+    bool hasEdge = ownerMismatch;
     [unroll]
     for (int y = -1; y <= 1; ++y)
     {
@@ -510,17 +685,134 @@ void RayGenTaaCoverage()
     }
     float4 owners = -2.0;
     if (hasEdge)
+        owners = DxrTraceCoverage(pixel, size);
+    if (writeOwners)
+        _TaaSubpixelOwnersWrite[pixel] = owners;
+    if (!classify)
+        return;
+
+    bool mixed = ownerMismatch || (hasEdge && any(owners != centerOwner));
+    float coverage = dot(float4(owners == shadingOwner), float4(1.0, 1.0, 1.0, 1.0));
+    uint category = AdaptiveCategory(pixel, order, shadingGuide, ownerMismatch || (mixed && coverage <= float(_AdaptiveThinCoverage)), hasEdge);
+    uint rank = 0u;
+    [unroll]
+    for (uint i = 0u; i < 9u; ++i)
     {
-        [loop]
-        for (int i = 0; i < 4; ++i)
+        if (category == i)
+            rank = LucentWaveAppendSlot(_AdaptiveWrite, i, true);
+    }
+    _AdaptiveWrite[AdaptivePixelSlot(pixel)] = (category << 28u) | rank;
+}
+
+[shader("raygeneration")]
+void RayGenTaaCoverage()
+{
+    DxrClassifyCoverage(true);
+}
+
+[shader("raygeneration")]
+void RayGenAdaptiveCoverage()
+{
+    DxrClassifyCoverage(false);
+}
+
+uint AdaptiveSum(uint4 counts)
+{
+    return counts.x + counts.y + counts.z + counts.w;
+}
+
+uint4 AdaptiveSplit(uint budget, uint4 capacity, float4 weights)
+{
+    uint4 result = 0u;
+    uint room = AdaptiveSum(capacity);
+    float total = dot(weights, float4(1.0, 1.0, 1.0, 1.0));
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i)
+    {
+        room -= capacity[i];
+        uint share = total > 0.0 ? (uint)round(float(budget) * (weights[i] / max(total, 1.0))) : 0u;
+        uint minimum = budget - min(budget, room);
+        result[i] = clamp(share, minimum, min(capacity[i], budget));
+        budget -= result[i];
+        total -= weights[i];
+    }
+    return result;
+}
+
+uint4 AdaptiveWeightedQuota(uint budget, uint4 capacity)
+{
+    uint4 result = 0u;
+    [unroll]
+    for (uint step = 0u; step < 4u; ++step)
+    {
+        if (budget == 0u)
+            break;
+
+        float4 weights = _AdaptiveWeights * float4(capacity > 0u);
+        float total = dot(weights, float4(1.0, 1.0, 1.0, 1.0));
+        if (total == 0.0)
+            return result + AdaptiveSplit(budget, capacity, float4(capacity));
+
+        float4 target = float(budget) * (weights / total);
+        uint4 saturated = uint4(target >= float4(capacity)) * capacity;
+        uint used = AdaptiveSum(saturated);
+        if (used == 0u || used > budget)
+            return result + AdaptiveSplit(budget, capacity, weights);
+        result += saturated;
+        capacity -= saturated;
+        budget -= used;
+    }
+    return result;
+}
+
+[shader("raygeneration")]
+void RayGenAdaptiveBudget()
+{
+    uint budget = (uint)(_AdaptiveBudget - _AdaptiveBaseBudget);
+    uint exposed = min(budget, _AdaptiveWrite[0]);
+    _AdaptiveWrite[9] = exposed;
+    uint4 first = uint4(_AdaptiveWrite[1], _AdaptiveWrite[2], _AdaptiveWrite[3], _AdaptiveWrite[4]);
+    uint4 second = uint4(_AdaptiveWrite[5], _AdaptiveWrite[6], _AdaptiveWrite[7], _AdaptiveWrite[8]);
+    uint4 quota = AdaptiveWeightedQuota(budget - exposed, first + second);
+    uint4 granted = min(first, quota);
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i)
+    {
+        _AdaptiveWrite[10u + i] = granted[i];
+        _AdaptiveWrite[14u + i] = quota[i] - granted[i];
+    }
+}
+
+bool DxrShadeAdaptivePixel(uint2 pixel)
+{
+    uint slot = AdaptivePixelSlot(pixel);
+    if (_WritePrimaryGuides == 0)
+        return _AdaptiveWrite[slot] != 0u;
+
+    bool selected;
+    if (_AdaptiveBaseBudget == _AdaptiveBudget)
+    {
+        uint order;
+        selected = AdaptiveBasePixel(pixel, order);
+    }
+    else
+    {
+        uint ticket = _AdaptiveWrite[slot];
+        selected = ticket == ADAPTIVE_BASE;
+        if (!selected)
         {
-            float2 uv = (float2(pixel) + 0.5 + TaaSubpixelOffsets[i]) / float2(size);
-            Ray ray = GenerateCameraRayFromUv(uv, _InvNonJitteredViewProjMatrix);
-            RayPayload hit = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
-            owners[i] = GetRayPayloadHit(hit) != 0u ? float(GetRayPayloadInstanceId(hit)) : -1.0;
+            uint category = ticket >> 28u;
+            uint demand = _AdaptiveWrite[category];
+            uint quota = _AdaptiveWrite[9u + category];
+            selected = quota >= demand;
+            if (quota > 0u && !selected)
+                selected = AdaptiveRank(ticket & 0x0fffffffu, demand, Hash(_AdaptiveRotation ^ category)) < quota;
         }
     }
-    _TaaSubpixelOwnersWrite[pixel] = owners;
+
+    bool shade = selected && (_EnableCheckerboard == 0 || CheckerboardShadeThisFrame(pixel, _FrameParity));
+    _AdaptiveWrite[slot] = shade ? 1u : 0u;
+    return shade;
 }
 
 void DxrWriteStableTaaGuide(uint2 pixel)
@@ -855,6 +1147,20 @@ void FinalizePathAtBounceLimit(uint2 pixel, inout PathState state)
 }
 
 [shader("raygeneration")]
+void RayGenAdaptiveGuides()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    uint pathIndex = GetPathIndex(pixel);
+    if (_WriteStableTaaGuide != 0)
+        DxrWriteStableTaaGuide(pixel);
+    Ray ray = GenerateGuideCameraRay(pixel);
+    RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
+    if (DxrUseCachedPrimary())
+        StorePrimaryPayload(pathIndex, payload);
+    DxrWritePrimaryGuides(pixel, ray, payload);
+}
+
+[shader("raygeneration")]
 void RayGenPrimarySample()
 {
     uint2 pixelIndex = DispatchRaysIndex().xy;
@@ -862,13 +1168,21 @@ void RayGenPrimarySample()
         return;
 
     uint pathIndex = GetPathIndex(pixelIndex);
-    bool shadeThisFrame = CheckerboardShadePixel(pixelIndex);
+    bool shadeThisFrame;
+    if (_AdaptiveWidth > 0)
+        shadeThisFrame = DxrShadeAdaptivePixel(pixelIndex);
+    else
+        shadeThisFrame = CheckerboardShadePixel(pixelIndex);
 
     PathState state = DxrCreateInitialPathState(pixelIndex, pathIndex);
     Ray ray = GetPathRay(state);
-    RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
+    RayPayload payload;
+    if (DxrUseCachedPrimary())
+        payload = LoadPrimaryPayload(pathIndex);
+    else
+        payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
 
-    if (_WritePrimaryGuides != 0)
+    if (_WritePrimaryGuides != 0 && !DxrUsesAdaptiveCoverage())
     {
         if (_WriteStableTaaGuide != 0)
             DxrWriteStableTaaGuide(pixelIndex);
@@ -903,24 +1217,6 @@ void RayGenPrimarySample()
     StorePathState(pathIndex, state);
 }
 
-RayPayload LoadDeltaReflectionPrimaryHit(uint slot)
-{
-    uint offset = DeltaReflectionPayloadOffset(slot);
-    uint4 lo = _DeltaReflectionPrimaryHits.Load4(offset);
-    uint4 hi = _DeltaReflectionPrimaryHits.Load4(offset + 16u);
-    RayPayload payload;
-    payload.g0 = lo.x;
-    payload.g1 = lo.y;
-    payload.g2 = lo.z;
-    payload.g3 = lo.w;
-    payload.g4 = hi.x;
-    payload.g5 = hi.y;
-    payload.g6 = hi.z;
-    payload.g7 = hi.w;
-    payload.g8 = _DeltaReflectionPrimaryHits.Load(offset + 32u);
-    return payload;
-}
-
 [shader("raygeneration")]
 void RayGenDeltaReflectionPlane()
 {
@@ -929,7 +1225,7 @@ void RayGenDeltaReflectionPlane()
     uint2 pixelIndex = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
 
     PathState state = DxrCreateInitialPathState(pixelIndex, pathIndex);
-    RayPayload payload = LoadDeltaReflectionPrimaryHit(slot);
+    RayPayload payload = LoadPrimaryPayload(DxrUseCachedPrimary() ? pathIndex : slot);
     StartDeltaReflectionPlanePath(pixelIndex, pathIndex, payload, state);
     StorePathState(pathIndex, state);
 }
@@ -942,7 +1238,7 @@ void RayGenSecondDeltaReflectionPlane()
     uint2 pixelIndex = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
 
     PathState state = DxrCreateInitialPathState(pixelIndex, pathIndex);
-    RayPayload payload = LoadDeltaReflectionPrimaryHit(slot);
+    RayPayload payload = LoadPrimaryPayload(DxrUseCachedPrimary() ? pathIndex : slot);
     StartSecondDeltaReflectionPlanePath(pixelIndex, pathIndex, payload, state);
     StorePathState(pathIndex, state);
 }

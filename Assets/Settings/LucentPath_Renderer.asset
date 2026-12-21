@@ -179,10 +179,10 @@ MonoBehaviour:
     IsDebugView: 0
   CheckerboardSettings:
     IsEnabled: 1
-    ReconstructionRadius: 1
+    ReconstructionRadius: 2
     NeighborNormalThreshold: 0.9
     NeighborDepthThreshold: 0.1
-    FullRateHistoryFrames: 8
+    FullRateHistoryFrames: 16
   TaaSettings:
     IsEnabled: 1
     IsProjectionJitterEnabled: 1
@@ -190,6 +190,16 @@ MonoBehaviour:
   SamplerSettings:
     _mode: 2
     BlueNoiseTexture: {fileID: 18700000, guid: 0e9a5c7b5cb7fd84399bb4fbb49480ee, type: 2}
+    Adaptive:
+      IsEnabled: 1
+      ShadedPixels: 75
+      UniformCoverage: 35
+      ThinWeight: 40
+      EdgeWeight: 30
+      YoungWeight: 20
+      InteriorWeight: 10
+      ThinCoverage: 2
+      HistoryFrames: 16
   SubsurfaceSettings:
     IsEnabled: 1
     IndirectIntensity: 1

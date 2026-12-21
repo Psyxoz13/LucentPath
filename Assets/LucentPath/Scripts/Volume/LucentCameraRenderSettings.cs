@@ -7,6 +7,7 @@ namespace LucentPath.Rendering
     internal readonly struct LucentCameraRenderSettings
     {
         public readonly int SamplesPerPixel;
+        public readonly AdaptiveSamplingSettings Adaptive;
         public readonly int SurfaceBounces;
         public readonly int ReflectionBounces;
         public readonly int TransmissionBounces;
@@ -35,6 +36,10 @@ namespace LucentPath.Rendering
             var baselineSamples = Mathf.Max(1, path.SamplesPerPixel);
             HasSamplingOverride = sampling?.SamplesPerPixel.HasOverride == true;
             SamplesPerPixel = HasSamplingOverride ? sampling.SamplesPerPixel.Resolve(baselineSamples) : baselineSamples;
+            var adaptive = asset.SamplerSettings?.Adaptive ?? default;
+            if (sampling != null && sampling.ApplyAdaptiveOverrides(ref adaptive))
+                HasSamplingOverride = true;
+            Adaptive = adaptive;
             SurfaceBounces = lightPaths?.SurfaceBounces.Resolve(path.SurfaceBounces) ?? Mathf.Max(1, path.SurfaceBounces);
             ReflectionBounces = lightPaths?.ReflectionBounces.Resolve(path.ReflectionBounces) ?? Mathf.Max(1, path.ReflectionBounces);
             TransmissionBounces = lightPaths?.TransmissionBounces.Resolve(path.TransmissionBounces) ?? Mathf.Max(1, path.TransmissionBounces);

@@ -95,6 +95,11 @@ namespace LucentPath.Rendering
         public ComputeBuffer RadianceCacheBuffer;
         public ComputeBuffer DeltaReflectionPrimaryHitsBuffer;
         public GraphicsBuffer DispatchArgsBuffer;
+        public ComputeBuffer AdaptiveSamples;
+        public int AdaptiveBudget;
+        public int AdaptiveBaseBudget;
+        public bool UsesAdaptiveCoverage => UsesAdaptiveMask && AdaptiveBaseBudget < AdaptiveBudget;
+        public bool UsesAdaptiveMask => AdaptiveBudget > 0 && AdaptiveBudget < Width * Height;
         public GraphicsBuffer DeltaReflectionArgsBuffer;
         public readonly DlssUpscaler DlssUpscaler = new();
         public int SampleCount;

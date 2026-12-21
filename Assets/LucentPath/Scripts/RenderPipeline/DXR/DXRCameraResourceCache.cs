@@ -879,6 +879,18 @@ namespace LucentPath.Rendering
                    state.Height == height;
         }
 
+        public void EnsureAdaptiveSamples(CameraState state, int budget)
+        {
+            state.AdaptiveBudget = budget;
+            int maskPixels = state.Width * state.Height;
+            int words = state.UsesAdaptiveMask ? 18 + maskPixels : 1;
+            if (state.AdaptiveSamples != null && state.AdaptiveSamples.count == words)
+                return;
+
+            ReleaseBuffer(ref state.AdaptiveSamples);
+            state.AdaptiveSamples = new ComputeBuffer(words, sizeof(uint), ComputeBufferType.Structured);
+        }
+
         private static void ReleaseCoreResources(CameraState state)
         {
             if (state == null)
@@ -982,6 +994,7 @@ namespace LucentPath.Rendering
             ReleaseRtHandle(ref state.PrevTransmissionHitDistance);
             ReleaseRtHandle(ref state.PrimaryRoughness);
             ReleaseRtHandle(ref state.PrevPrimaryRoughness);
+            ReleaseBuffer(ref state.AdaptiveSamples);
             ReleaseBuffer(ref state.PathStateBuffer);
             ReleaseBuffer(ref state.PathHitBuffer);
             ReleaseBuffer(ref state.PathDistanceBuffer);

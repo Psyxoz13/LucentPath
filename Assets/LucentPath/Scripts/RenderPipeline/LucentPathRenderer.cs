@@ -218,6 +218,15 @@ namespace LucentPath.Rendering
                 canRunTaa && taaSettings.IsProjectionJitterEnabled;
             var lensState = CameraLensState.Resolve(camera);
             _cameraResources.EnsureStableTaaGuides(state, useNativeTaaJitter, useNativeTaaJitter && lensState.ApertureRadius == 0f);
+            var sampling = settings.Adaptive;
+            bool adaptive = sampling.IsEnabled && !nativeFullRate && !useRayReconstruction &&
+                _resources.CheckerboardResolve.Compute != null;
+            int percent = adaptive ? Mathf.Clamp(sampling.ShadedPixels, 25, 100) : 0;
+            int pixels = state.Width * state.Height;
+            int budget = adaptive ? Mathf.Max(1, (int)(((long)pixels * percent + 50) / 100)) : 0;
+            state.AdaptiveBaseBudget = adaptive ? (int)(((long)pixels * sampling.BasePercent + 50) / 100) : 0;
+            bool plainCheckerboard = adaptive && useCheckerboard && budget == pixels;
+            _cameraResources.EnsureAdaptiveSamples(state, plainCheckerboard ? 0 : budget);
             int jitterPhaseCount = useDlssJitter || useNativeTaaJitter
                 ? DlssJitter.GetPhaseCount(state.Width, state.Height, dlssPlan.OutputWidth, dlssPlan.OutputHeight)
                 : 0;
@@ -229,6 +238,12 @@ namespace LucentPath.Rendering
             var renderSettingsHash = lensState.AppendHash(GetRenderSettingsHash(_resources.Asset, settings));
             renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useReblur ? 2 : (nativeFullRate ? 1 : 0));
             renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useNativeTaaJitter ? 1 : 0);
+            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useCheckerboard ? 1 : 0);
+            var reconstruction = _resources.Asset.CheckerboardSettings;
+            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.FullRateHistoryFrames);
+            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.ReconstructionRadius);
+            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.NeighborNormalThreshold.GetHashCode());
+            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.NeighborDepthThreshold.GetHashCode());
 #if UNITY_EDITOR
             int editorCameraHash = GetEditorCameraHash(camera, dlssPlan, lensState);
             int editorInvalidationVersion = EditorRenderInvalidation.Version;
@@ -262,6 +277,7 @@ namespace LucentPath.Rendering
                     resetReason ??= "Editor camera or scene changed";
 
                 bool workBudgetChanged = previousSettings.SamplesPerPixel != settings.SamplesPerPixel ||
+                    !previousSettings.Adaptive.Equals(settings.Adaptive) ||
                     (!useRayReconstruction &&
                         (previousSettings.SurfaceAtrousIterations != settings.SurfaceAtrousIterations ||
                          previousSettings.ReflectionAtrousIterations != settings.ReflectionAtrousIterations ||
@@ -319,7 +335,7 @@ namespace LucentPath.Rendering
 
             cmd.SetGlobalInt(
                 PipelineShaderProperties.CheckerboardFullRateHistoryFramesProperty,
-                state.IsValid ? Mathf.Clamp(_resources.Asset.CheckerboardSettings.FullRateHistoryFrames, 0, 64) : 0);
+                state.IsValid && !plainCheckerboard ? Mathf.Clamp(adaptive ? sampling.HistoryFrames : _resources.Asset.CheckerboardSettings.FullRateHistoryFrames, 0, 64) : 0);
 
             Vector3 cameraDisplacement = camera.transform.position - state.LastCameraWorldPos;
             float depthDisplacement = Vector3.Dot(cameraDisplacement, camera.transform.forward);
@@ -513,7 +529,7 @@ namespace LucentPath.Rendering
             if (!dlssSucceeded && canRunTaa)
             {
                 bool hasTaaHistory = state.IsValid && state.IsLastPresentationUsedTaa;
-                if (state.TaaSubpixelOwners != null)
+                if (!state.UsesAdaptiveCoverage && state.TaaSubpixelOwners != null)
                     _pathTracingRayGen.DispatchTaaCoverage(cmd, state);
                 bool referenceEligible = useNativeTaaJitter && !rtasCullingResults.transformsChanged;
 #if UNITY_EDITOR

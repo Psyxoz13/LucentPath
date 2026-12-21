@@ -5,7 +5,7 @@ namespace LucentPath.Rendering.Settings
     [Serializable]
     public class CheckerboardSettings
     {
-        public bool IsEnabled = false;
+        public bool IsEnabled = true;
         public int ReconstructionRadius = 2;
         public float NeighborNormalThreshold = .9f;
         public float NeighborDepthThreshold = .1f;

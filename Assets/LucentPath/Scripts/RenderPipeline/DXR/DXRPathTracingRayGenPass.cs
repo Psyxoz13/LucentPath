@@ -28,6 +28,9 @@ namespace LucentPath.Rendering
         private static readonly CustomSampler _bounceShadeMarker = CustomSampler.Create("LucentPath.DXR.Shade.Bounce", true);
         private static readonly CustomSampler _deltaReflectionPlaneMarker = CustomSampler.Create("LucentPath.DXR.DeltaReflectionPlane", true);
         private static readonly CustomSampler _pathReuseMarker = CustomSampler.Create("LucentPath.DXR.SpatialPathReuse", true);
+        private static readonly CustomSampler _adaptiveGuidesMarker = CustomSampler.Create("LucentPath.DXR.Adaptive.Guides", true);
+        private static readonly CustomSampler _adaptiveAllocationMarker = CustomSampler.Create("LucentPath.DXR.Adaptive.Allocation", true);
+        private static readonly uint[] _adaptiveReset = new uint[9];
         private static readonly uint[] _deltaReflectionArgsReset = { 0u, 1u, 1u };
 
         public DXRPathTracingRayGenPass(DXRPipelineResources context, DXRKernelLibrary kernels)
@@ -290,6 +293,8 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingTextureParam(shader, "_Guide0", state.SurfaceSignal.Guide0.nameID);
                 cmd.SetRayTracingTextureParam(shader, "_Guide1", state.SurfaceSignal.Guide1.nameID);
                 cmd.SetRayTracingTextureParam(shader, "_Guide2", state.SurfaceSignal.Guide2.nameID);
+                cmd.SetRayTracingTextureParam(shader, PrevGuide0Property, state.SurfaceSignal.PrevGuide0.nameID);
+                cmd.SetRayTracingTextureParam(shader, PrevGuide1Property, state.SurfaceSignal.PrevGuide1.nameID);
                 cmd.SetRayTracingTextureParam(shader, "_ShadowGuide0", state.ShadowSignal.Guide0.nameID);
                 cmd.SetRayTracingTextureParam(shader, "_ShadowGuide1", state.ShadowSignal.Guide1.nameID);
                 cmd.SetRayTracingTextureParam(shader, "_ShadowGuide2", state.ShadowSignal.Guide2.nameID);
@@ -454,6 +459,47 @@ namespace LucentPath.Rendering
                         state.DispatchArgsBuffer);
                 }
 
+                bool adaptive = state.UsesAdaptiveMask;
+                bool fullRate = !adaptive && state.AdaptiveBudget > 0;
+                cmd.SetGlobalInt(AdaptiveFullRateProperty, fullRate ? 1 : 0);
+                cmd.SetGlobalInt(AdaptiveWidthProperty, adaptive ? state.Width : 0);
+                cmd.SetGlobalBuffer(AdaptiveReadProperty, state.AdaptiveSamples);
+                cmd.SetRayTracingBufferParam(shader, AdaptiveWriteProperty, state.AdaptiveSamples);
+                if (adaptive)
+                {
+                    cmd.SetRayTracingIntParam(shader, AdaptiveBudgetProperty, state.AdaptiveBudget);
+                    cmd.SetRayTracingIntParam(shader, AdaptiveBaseBudgetProperty, state.AdaptiveBaseBudget);
+                    cmd.SetRayTracingIntParam(shader, AdaptiveRotationProperty, useCheckerboard ? state.SampleCount >> 1 : state.SampleCount);
+                }
+                if (state.UsesAdaptiveCoverage)
+                {
+                    cmd.SetBufferData(state.AdaptiveSamples, _adaptiveReset, 0, 0, _adaptiveReset.Length);
+                    var rejection = _resources.Asset.TemporalHistoryRejectionSettings;
+                    cmd.SetRayTracingFloatParam(shader, TemporalDepthRejectThresholdProperty, Mathf.Max(.001f, rejection.DepthRejectThreshold));
+                    cmd.SetRayTracingFloatParam(shader, TemporalNormalRejectThresholdProperty, Mathf.Clamp01(rejection.NormalRejectThreshold));
+                    var sampling = state.FrameSettings.Adaptive;
+                    cmd.SetRayTracingVectorParam(shader, AdaptiveWeightsProperty, sampling.Weights);
+                    cmd.SetRayTracingIntParam(shader, AdaptiveThinCoverageProperty, Mathf.Clamp(sampling.ThinCoverage, 0, 3));
+                    cmd.SetGlobalInt(PathPlaneProperty, PathPlaneMain);
+                    cmd.SetRayTracingIntParam(shader, CurrentSampleIndexProperty, state.NextPathSampleIndex);
+                    cmd.SetRayTracingIntParam(shader, WritePrimaryGuidesProperty, 1);
+                    cmd.BeginSample(_adaptiveGuidesMarker);
+                    cmd.DispatchRays(shader, "RayGenAdaptiveGuides", (uint)state.Width, (uint)state.Height, 1);
+                    cmd.EndSample(_adaptiveGuidesMarker);
+                    cmd.BeginSample(_adaptiveAllocationMarker);
+                    if (state.TaaSubpixelOwners != null)
+                        DispatchTaaCoverage(cmd, state);
+                    else
+                    {
+                        cmd.SetRayTracingTextureParam(shader, TaaCoverageCenterGuideProperty,
+                            (state.StableTaaGuide ?? state.SurfaceSignal.Guide1).nameID);
+                        cmd.SetRayTracingTextureParam(shader, TaaCoverageShadingGuideProperty, state.SurfaceSignal.Guide1.nameID);
+                        cmd.DispatchRays(shader, "RayGenAdaptiveCoverage", (uint)state.Width, (uint)state.Height, 1);
+                    }
+                    cmd.DispatchRays(shader, "RayGenAdaptiveBudget", 1, 1, 1);
+                    cmd.EndSample(_adaptiveAllocationMarker);
+                }
+
                 var sampleIndexBase = state.NextPathSampleIndex;
                 var dispatchBounces = Mathf.Max(surfaceBounces, Mathf.Max(reflectionBounces, transmissionBounces));
 
@@ -549,7 +595,7 @@ namespace LucentPath.Rendering
 
                 cmd.EndSample(_resolveSecondaryGuidesMarker);
 
-                if (useCheckerboard)
+                if (adaptive || (useCheckerboard && !fullRate))
                     _kernels.DispatchCheckerboardResolve(cmd, state, groupsX, groupsY);
             }
 

@@ -1327,7 +1327,7 @@ void AccumulateFrameBody(uint3 id)
 
     uint2 pixel = id.xy;
     int2 pixelInt = int2(pixel);
-    bool foldCurrentSample = (_EnableCheckerboard == 0) || CheckerboardShadePixel(pixel);
+    bool foldCurrentSample = CheckerboardShadePixel(pixel);
     float invSampleCount = rcp(max((float)_SamplesPerPixel, 1.0));
     CurrentFrameSample currentSample = LoadCurrentFrameSample(pixelInt, invSampleCount);
     
