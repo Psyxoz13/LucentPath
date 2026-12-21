@@ -182,7 +182,7 @@ MonoBehaviour:
     ReconstructionRadius: 1
     NeighborNormalThreshold: 0.9
     NeighborDepthThreshold: 0.1
-    FullRateHistoryFrames: 21
+    FullRateHistoryFrames: 8
   TaaSettings:
     IsEnabled: 1
     IsProjectionJitterEnabled: 1

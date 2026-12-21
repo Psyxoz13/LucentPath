@@ -2,8 +2,6 @@
 #pragma kernel CSAntiFirefly
 #pragma only_renderers d3d11 metal vulkan
 
-#include "Assets/LucentPath/Shaders/LucentPathSubpixelCoverage.hlsl"
-
 Texture2D<float4> _TaaCurrentColor;
 Texture2D<float4> _TaaPrevColor;
 Texture2D<float4> _TaaReferenceColor;
@@ -228,38 +226,47 @@ float2 UpdateTaaClipRange(int2 previousPixel, float2 range)
     return float2(min(decayedRange.x, range.x), max(decayedRange.y, range.y));
 }
 
-bool ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, out float3 resolvedColor)
+void ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, inout float3 current, inout float3 stableReflection)
 {
-    resolvedColor = 0.0;
-    [unroll]
-    for (int i = 0; i < 4; ++i)
+    float2 jitter = _CameraJitterUv * float2(size);
+    float4 support = 0.0;
+    float4 red = 0.0, green = 0.0, blue = 0.0;
+    float4 stableRed = 0.0, stableGreen = 0.0, stableBlue = 0.0;
+    [loop]
+    for (int y = -2; y <= 2; ++y)
     {
-        float2 position = float2(pixel) + TaaSubpixelOffsets[i] - _CameraJitterUv * float2(size);
-        int2 start = int2(floor(position));
-        float2 fraction = frac(position);
-        float3 color = 0.0;
-        float sum = 0.0;
         [unroll]
-        for (int y = 0; y < 2; ++y)
+        for (int x = -2; x <= 2; ++x)
         {
-            [unroll]
-            for (int x = 0; x < 2; ++x)
-            {
-                int2 tap = clamp(start + int2(x, y), 0, size - 1);
-                if (_TaaSampledSurfaceGuide.Load(int3(tap, 0)).z != owners[i])
-                    continue;
+            int2 offset = int2(x, y);
+            int2 tap = clamp(pixel + offset, 0, size - 1);
+            float owner = _TaaSampledSurfaceGuide.Load(int3(tap, 0)).z;
+            bool4 match = owners == owner;
+            if (!any(match))
+                continue;
 
-                float2 weight = lerp(1.0 - fraction, fraction, float2(x, y));
-                float sampleWeight = weight.x * weight.y;
-                color += sampleWeight * max(_TaaCurrentColor.Load(int3(tap, 0)).rgb - TaaStableReflection(tap), 0.0);
-                sum += sampleWeight;
-            }
+            float2 delta = float2(offset) + jitter;
+            float3 color = _TaaCurrentColor.Load(int3(tap, 0)).rgb;
+            float3 stable = TaaStableReflection(tap);
+            float4 weight = float4(match) * (exp(-0.5 * dot(delta, delta)) / (1.0 + RgbToYCoCg(color).x));
+            color = max(color - stable, 0.0);
+            support += weight;
+            red += weight * color.r;
+            green += weight * color.g;
+            blue += weight * color.b;
+            stableRed += weight * stable.r;
+            stableGreen += weight * stable.g;
+            stableBlue += weight * stable.b;
         }
-        if (sum <= 1e-5)
-            return false;
-        resolvedColor += 0.25 * color / sum;
     }
-    return true;
+
+    float count = dot(float4(support > 0.0), 1.0);
+    if (count == 0.0)
+        return;
+
+    float4 scale = rcp(max(support, 1e-8) * count);
+    current = float3(dot(red, scale), dot(green, scale), dot(blue, scale));
+    stableReflection = float3(dot(stableRed, scale), dot(stableGreen, scale), dot(stableBlue, scale));
 }
 
 void StoreTaaResult(int2 pixel, float3 history, float3 stableReflection, float alpha, float age, float diagnostics, float2 clipRange)
@@ -294,15 +301,15 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
     float4 currentGuide = _TaaMotionGuide.Load(int3(pixel, 0));
     float4 sampledGuide = _TaaSampledSurfaceGuide.Load(int3(pixel, 0));
     bool useStableGuide = _TaaHasStableGuide != 0;
+    bool edgeCoverage = false;
+    bool mixedOwners = false;
     if (_TaaHasSubpixelCoverage != 0)
     {
         float4 owners = _TaaSubpixelOwners.Load(int3(pixel, 0));
-        if (owners.x >= -1.0 && any(owners.yzw != owners.xxx))
-        {
-            float3 resolvedColor;
-            if (ResolveTaaSubpixels(pixel, size, owners, resolvedColor))
-                current.rgb = resolvedColor;
-        }
+        edgeCoverage = owners.x >= -1.0;
+        mixedOwners = edgeCoverage && any(owners.yzw != owners.xxx);
+        if (edgeCoverage)
+            ResolveTaaSubpixels(pixel, size, owners, current.rgb, stableReflection);
     }
     float3 centerColor = RgbToYCoCg(current.rgb);
     float2 clipRange = centerColor.xx;
@@ -475,8 +482,16 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
     }
 
     float baseFeedback = saturate(_TaaFeedback);
+    if (mixedOwners)
+        baseFeedback = min(baseFeedback, 0.5);
     float staticFeedback = max(baseFeedback, 0.985);
     float feedback = min(lerp(staticFeedback, baseFeedback, saturate(motionPixels)), accumulationLimit) * confidence * reflectionCompatibility;
+    if (edgeCoverage)
+    {
+        float currentWeight = (1.0 - feedback) / (1.0 + centerColor.x);
+        float historyWeight = feedback / (1.0 + RgbToYCoCg(historyColor).x);
+        feedback = historyWeight / (historyWeight + currentWeight);
+    }
     float3 blended = lerp(current.rgb, historyColor, feedback);
 
     float diagnostics = _TaaCollectDiagnostics != 0
