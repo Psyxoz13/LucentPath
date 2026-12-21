@@ -12,6 +12,14 @@ Look at the pendant lights in the window. As the camera moves, the window frame,
 
 LucentPath keeps separate histories for surface lighting, reflection and transmission. It traces additional paths at smooth dielectric interfaces and records where those paths land. The native denoiser can then test the history of a reflection independently of the surface in front of it. [Follow a path through the renderer →](docs/rendering.md)
 
+## Kitchen gallery
+
+Open any frame at full resolution. Captured in Unity Game view at 1920 × 1080.
+
+| [![Pendant reflected in polished marble](docs/images/kitchen-marble.png)](docs/images/kitchen-marble.png)<br>Pendant reflected in polished marble | [![Glass, satin plastic and ceramic](docs/images/kitchen-counter.png)](docs/images/kitchen-counter.png)<br>Glass, satin plastic and ceramic |
+| :--- | :--- |
+| [![Fine details and soft shadows](docs/images/kitchen-plane.png)](docs/images/kitchen-plane.png)<br>Fine details and soft shadows | [![Upholstery in side light](docs/images/kitchen-dining.png)](docs/images/kitchen-dining.png)<br>Upholstery in side light |
+
 ## Run Kitchen
 
 The repository contains a complete Unity project. Start with **Windows x64, Direct3D 12 and a hardware ray tracing GPU**. The tested configuration uses **Unity 6000.6.9f1**, URP **17.6.0** and a GeForce RTX 5070.
