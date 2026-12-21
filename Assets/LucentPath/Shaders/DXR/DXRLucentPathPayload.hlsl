@@ -133,6 +133,10 @@ void PackHitPayload(inout RayPayload payload, GpuSurfaceHit hit)
     payload.g8 = (f32tof16(motionDelta.z) & 0xFFFFu) | ((azimuth16 & 0xFFFFu) << 16u);
 }
 
+#if defined(LUCENT_PATH_DXR_MERGED)
+int _CameraMotionOnly;
+#endif
+
 GpuSurfaceHit UnpackHitPayload(RayPayload payload, float3 rayOrigin, float3 rayDirection)
 {
     float t = asfloat(payload.g0);
@@ -155,6 +159,13 @@ GpuSurfaceHit UnpackHitPayload(RayPayload payload, float3 rayOrigin, float3 rayD
 
     float3 position = rayOrigin + rayDirection * t;
     float3 prevPosition = position + motionDelta;
+#if defined(LUCENT_PATH_DXR_MERGED)
+    if (_CameraMotionOnly != 0)
+    {
+        prevPosition = position;
+        flags &= ~SURFACE_HIT_FLAG_PREV_POSITION_VALID;
+    }
+#endif
 
     float3 basisT;
     float3 basisB;

@@ -12,6 +12,7 @@ namespace LucentPath.Rendering
         public static readonly int AnalyticAreaLightCountProperty = Shader.PropertyToID("_AnalyticAreaLightCount");
         public static readonly int SamplesPerPixelProperty = Shader.PropertyToID("_SamplesPerPixel");
         public static readonly int FrameIndexProperty = Shader.PropertyToID("_FrameIndex");
+        public static readonly int CameraMotionOnlyProperty = Shader.PropertyToID("_CameraMotionOnly");
         public static readonly int FrameParityProperty = Shader.PropertyToID("_FrameParity");
         public static readonly int EnableCheckerboardProperty = Shader.PropertyToID("_EnableCheckerboard");
         public static readonly int CheckerboardReconstructionRadiusProperty = Shader.PropertyToID("_CheckerboardReconstructionRadius");

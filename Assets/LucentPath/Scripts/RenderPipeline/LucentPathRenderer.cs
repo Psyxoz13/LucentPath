@@ -347,6 +347,8 @@ namespace LucentPath.Rendering
             _rtas.ClearInstances();
 
             var rtasCullingResults = _rtas.CullInstances(ref _rtasCullingConfig);
+            cmd.SetRayTracingIntParam(_resources.PathTracingRayGenShader,
+                PipelineShaderProperties.CameraMotionOnlyProperty, Application.isPlaying ? 0 : 1);
 
             _materialTable.Update(rtasCullingResults.materialsCRC);
             cmd.BuildRayTracingAccelerationStructure(_rtas);

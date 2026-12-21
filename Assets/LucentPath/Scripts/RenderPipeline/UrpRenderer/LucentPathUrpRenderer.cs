@@ -95,7 +95,10 @@ namespace UnityEngine.Rendering.Universal
 
             RecordCustomRenderGraphPassesInEventRange(graph, RenderPassEvent.BeforeRendering, RenderPassEvent.BeforeRenderingPostProcessing);
             if (drawPath)
+            {
+                camera.camera.depthTextureMode |= DepthTextureMode.MotionVectors | DepthTextureMode.Depth;
                 _cameraPass.RecordRenderGraph(graph, frameData);
+            }
 
             DrawRenderGraphGizmos(graph, frameData, resources.cameraColor, resources.cameraDepth, GizmoSubset.PreImageEffects);
 
