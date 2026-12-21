@@ -883,7 +883,7 @@ namespace LucentPath.Rendering
         {
             state.AdaptiveBudget = budget;
             int maskPixels = state.Width * state.Height;
-            int words = state.UsesAdaptiveMask ? 18 + maskPixels : 1;
+            int words = state.UsesAdaptiveMask ? checked(18 + maskPixels) : 1;
             if (state.AdaptiveSamples != null && state.AdaptiveSamples.count == words)
                 return;
 

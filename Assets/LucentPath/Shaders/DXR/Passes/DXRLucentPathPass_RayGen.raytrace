@@ -559,7 +559,8 @@ Texture2D<float4> _PrevGuide0;
 Texture2D<float4> _PrevGuide1;
 
 static const uint ADAPTIVE_BASE = 0xffffffffu;
-
+static const uint ADAPTIVE_SKIP = 0xfffffffeu;
+static const uint ADAPTIVE_BASE_COUNT = 9u;
 bool AdaptiveBasePixel(uint2 pixel, out uint order)
 {
     uint2 size = uint2(_Width, _Height);
@@ -661,8 +662,11 @@ void DxrClassifyCoverage(bool writeOwners)
     int2 size = int2(_Width, _Height);
     uint order = 0u;
     bool classify = DxrUsesAdaptiveCoverage();
-    if (classify && AdaptiveBasePixel(pixel, order))
+    bool onDiagonal = _EnableCheckerboard == 0 || CheckerboardShadeThisFrame(pixel, _FrameParity);
+    if (classify && AdaptiveBasePixel(pixel, order) && onDiagonal)
     {
+        if (_EnableCheckerboard != 0)
+            LucentWaveAppendSlot(_AdaptiveWrite, ADAPTIVE_BASE_COUNT, true);
         _AdaptiveWrite[AdaptivePixelSlot(pixel)] = ADAPTIVE_BASE;
         classify = false;
     }
@@ -672,7 +676,8 @@ void DxrClassifyCoverage(bool writeOwners)
     float4 shadingGuide = _TaaCoverageShadingGuide.Load(int3(pixel, 0));
     float shadingOwner = shadingGuide.z;
     bool ownerMismatch = centerOwner != shadingOwner;
-    bool hasEdge = ownerMismatch;
+    bool hasEdge = false;
+    bool axialSupport = false;
     [unroll]
     for (int y = -1; y <= 1; ++y)
     {
@@ -680,11 +685,34 @@ void DxrClassifyCoverage(bool writeOwners)
         for (int x = -1; x <= 1; ++x)
         {
             int2 tap = clamp(pixel + int2(x, y), 0, size - 1);
-            hasEdge = hasEdge || _TaaCoverageCenterGuide.Load(int3(tap, 0)).z != centerOwner;
+            float tapOwner = _TaaCoverageCenterGuide.Load(int3(tap, 0)).z;
+            hasEdge = hasEdge || tapOwner != centerOwner;
+            if (abs(x) + abs(y) == 1)
+                axialSupport = axialSupport || (any(tap != pixel) && tapOwner == shadingOwner);
         }
     }
+    bool coverageEdge = hasEdge || ownerMismatch;
+    if (writeOwners && !coverageEdge)
+    {
+        [unroll]
+        for (int i = -2; i <= 2; ++i)
+        {
+            int2 a = clamp(pixel + int2(i, -2), 0, size - 1);
+            int2 b = clamp(pixel + int2(i, 2), 0, size - 1);
+            coverageEdge = coverageEdge || _TaaCoverageCenterGuide.Load(int3(a, 0)).z != centerOwner ||
+                _TaaCoverageCenterGuide.Load(int3(b, 0)).z != centerOwner;
+            if (abs(i) < 2)
+            {
+                a = clamp(pixel + int2(-2, i), 0, size - 1);
+                b = clamp(pixel + int2(2, i), 0, size - 1);
+                coverageEdge = coverageEdge || _TaaCoverageCenterGuide.Load(int3(a, 0)).z != centerOwner ||
+                    _TaaCoverageCenterGuide.Load(int3(b, 0)).z != centerOwner;
+            }
+        }
+    }
+    hasEdge = hasEdge || ownerMismatch;
     float4 owners = -2.0;
-    if (hasEdge)
+    if (coverageEdge)
         owners = DxrTraceCoverage(pixel, size);
     if (writeOwners)
         _TaaSubpixelOwnersWrite[pixel] = owners;
@@ -693,7 +721,14 @@ void DxrClassifyCoverage(bool writeOwners)
 
     bool mixed = ownerMismatch || (hasEdge && any(owners != centerOwner));
     float coverage = dot(float4(owners == shadingOwner), float4(1.0, 1.0, 1.0, 1.0));
-    uint category = AdaptiveCategory(pixel, order, shadingGuide, ownerMismatch || (mixed && coverage <= float(_AdaptiveThinCoverage)), hasEdge);
+    bool isolated = _EnableCheckerboard != 0 && hasEdge && shadingOwner >= 0.0 && !axialSupport;
+    bool thin = ownerMismatch || isolated || (mixed && coverage <= float(_AdaptiveThinCoverage));
+    if (!onDiagonal && (!thin || shadingOwner < 0.0))
+    {
+        _AdaptiveWrite[AdaptivePixelSlot(pixel)] = ADAPTIVE_SKIP;
+        return;
+    }
+    uint category = AdaptiveCategory(pixel, order, shadingGuide, thin, hasEdge);
     uint rank = 0u;
     [unroll]
     for (uint i = 0u; i < 9u; ++i)
@@ -769,11 +804,18 @@ uint4 AdaptiveWeightedQuota(uint budget, uint4 capacity)
 void RayGenAdaptiveBudget()
 {
     uint budget = (uint)(_AdaptiveBudget - _AdaptiveBaseBudget);
+    if (_EnableCheckerboard != 0)
+    {
+        uint target = ((uint)_AdaptiveBudget + (1u - (uint)_FrameParity)) >> 1u;
+        uint reserved = _AdaptiveWrite[ADAPTIVE_BASE_COUNT];
+        budget = target - min(target, reserved);
+    }
     uint exposed = min(budget, _AdaptiveWrite[0]);
     _AdaptiveWrite[9] = exposed;
     uint4 first = uint4(_AdaptiveWrite[1], _AdaptiveWrite[2], _AdaptiveWrite[3], _AdaptiveWrite[4]);
     uint4 second = uint4(_AdaptiveWrite[5], _AdaptiveWrite[6], _AdaptiveWrite[7], _AdaptiveWrite[8]);
-    uint4 quota = AdaptiveWeightedQuota(budget - exposed, first + second);
+    uint4 capacity = first + second;
+    uint4 quota = AdaptiveWeightedQuota(budget - exposed, capacity);
     uint4 granted = min(first, quota);
     [unroll]
     for (uint i = 0u; i < 4u; ++i)
@@ -793,13 +835,14 @@ bool DxrShadeAdaptivePixel(uint2 pixel)
     if (_AdaptiveBaseBudget == _AdaptiveBudget)
     {
         uint order;
-        selected = AdaptiveBasePixel(pixel, order);
+        selected = AdaptiveBasePixel(pixel, order) &&
+            (_EnableCheckerboard == 0 || CheckerboardShadeThisFrame(pixel, _FrameParity));
     }
     else
     {
         uint ticket = _AdaptiveWrite[slot];
         selected = ticket == ADAPTIVE_BASE;
-        if (!selected)
+        if (!selected && ticket != ADAPTIVE_SKIP)
         {
             uint category = ticket >> 28u;
             uint demand = _AdaptiveWrite[category];
@@ -810,9 +853,8 @@ bool DxrShadeAdaptivePixel(uint2 pixel)
         }
     }
 
-    bool shade = selected && (_EnableCheckerboard == 0 || CheckerboardShadeThisFrame(pixel, _FrameParity));
-    _AdaptiveWrite[slot] = shade ? 1u : 0u;
-    return shade;
+    _AdaptiveWrite[slot] = selected ? 1u : 0u;
+    return selected;
 }
 
 void DxrWriteStableTaaGuide(uint2 pixel)
@@ -1151,6 +1193,7 @@ void RayGenAdaptiveGuides()
 {
     uint2 pixel = DispatchRaysIndex().xy;
     uint pathIndex = GetPathIndex(pixel);
+
     if (_WriteStableTaaGuide != 0)
         DxrWriteStableTaaGuide(pixel);
     Ray ray = GenerateGuideCameraRay(pixel);

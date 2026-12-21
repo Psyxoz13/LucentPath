@@ -30,7 +30,7 @@ namespace LucentPath.Rendering
         private static readonly CustomSampler _pathReuseMarker = CustomSampler.Create("LucentPath.DXR.SpatialPathReuse", true);
         private static readonly CustomSampler _adaptiveGuidesMarker = CustomSampler.Create("LucentPath.DXR.Adaptive.Guides", true);
         private static readonly CustomSampler _adaptiveAllocationMarker = CustomSampler.Create("LucentPath.DXR.Adaptive.Allocation", true);
-        private static readonly uint[] _adaptiveReset = new uint[9];
+        private static readonly uint[] _adaptiveReset = new uint[10];
         private static readonly uint[] _deltaReflectionArgsReset = { 0u, 1u, 1u };
 
         public DXRPathTracingRayGenPass(DXRPipelineResources context, DXRKernelLibrary kernels)

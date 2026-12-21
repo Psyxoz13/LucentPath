@@ -63,7 +63,7 @@ namespace LucentPath.EditorUi.RendererSettings
                 var skipped = AddSegment(bar, new Color32(116, 121, 132, 255), "Reconstructed");
                 AddHeading(controls, "Sampling Priorities");
                 var thinWeight = AddWeight(controls, "Thin Geometry", () => sampler.Adaptive.ThinWeight,
-                    value => sampler.Adaptive.ThinWeight = value, "Relative share for a center mismatch or a mixed surface visible in very few coverage taps.");
+                    value => sampler.Adaptive.ThinWeight = value, "Relative share for a center mismatch, low mixed coverage or, with checkerboard, a surface without matching axial neighbors.");
                 var edgeWeight = AddWeight(controls, "Object Edges", () => sampler.Adaptive.EdgeWeight,
                     value => sampler.Adaptive.EdgeWeight = value, "Relative share for remaining silhouettes and their immediate neighbors.");
                 var youngWeight = AddWeight(controls, "Short History", () => sampler.Adaptive.YoungWeight,
