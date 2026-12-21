@@ -319,7 +319,7 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
     float4 centerHistoryRepairSignal = _YoungHistorySignal.Load(int3(pixel, 0));
     bool repairViewportEdge = ATROUS_SIGNAL_KIND == 0 && centerHistoryRepairSignal.z > 0.0;
     float4 centerGuide1 = (float4)0.0;
-    if (ATROUS_SIGNAL_KIND == 2 || repairViewportEdge)
+    if (ATROUS_SIGNAL_KIND != 1)
         centerGuide1 = _Guide1.Load(int3(pixel, 0));
 
     float centerLuminance = ComputeLuminance(centerColor.rgb);
@@ -350,7 +350,7 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
             if (samplePixel.x < 0 || samplePixel.y < 0 || samplePixel.x >= _Width || samplePixel.y >= _Height)
                 continue;
 
-            if (repairViewportEdge && any(_Guide1.Load(int3(samplePixel, 0)).zw != centerGuide1.zw))
+            if (ATROUS_SIGNAL_KIND == 0 && any(_Guide1.Load(int3(samplePixel, 0)).zw != centerGuide1.zw))
                 continue;
 
             float4 sampleGuide0 = _Guide0.Load(int3(samplePixel, 0));
