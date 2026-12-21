@@ -8,7 +8,7 @@ Moving from the kitchen island to the upper glass adds 3.6–6.1 ms to the 95th 
 
 Renderer [cb203c2](https://github.com/Psyxoz13/LucentPath/commit/cb203c21dca9b7549e24a2507fa335485d7a502b) · Windows x64 IL2CPP Release · Direct3D 12 · Unity 6000.6.9f1 · GeForce RTX 5070.
 
-[Kitchen](../Assets/Scenes/Kitchen.unity) at **1920 × 1080**, Native with checkerboard enabled, **1 SPP**, surface / reflection / transmission budgets **3 / 4 / 4**. DLSS, Ray Reconstruction and Frame Generation were off. The [README](../README.md) image comes from a separate 1440p Ray Reconstruction capture.
+[Kitchen](../Assets/Scenes/Kitchen.unity) at **1920 × 1080**, Native with checkerboard enabled, **1 SPP**, surface / reflection / transmission budgets **3 / 4 / 4**. DLSS, Ray Reconstruction and Frame Generation were off. These measurements predate the material and lighting changes in the [README](../README.md) screenshot. The current Volume profile overrides the bounce budgets to **2 / 3 / 4**. Restore **3 / 4 / 4** for comparisons with these runs.
 
 | Camera | Frames per run | Run 1 median | Run 1 P95 | Run 2 median | Run 2 P95 |
 | --- | ---: | ---: | ---: | ---: | ---: |

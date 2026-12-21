@@ -6,7 +6,7 @@
 
 ![Сцена Kitchen в LucentPath. В окнах за кухонным островом отражаются подвесные светильники](docs/images/kitchen.png)
 
-*Kitchen · вывод 2560 × 1440 · 1 сэмпл на пиксель · DLSS Quality с Ray Reconstruction · GeForce RTX 5070. Генерация кадров отключена.*
+*Kitchen · 1920 × 1080 · Native · 1 сэмпл на пиксель · GeForce RTX 5070. DLSS и генерация кадров отключены.*
 
 Посмотрите на отражение светильников в окне. При движении камеры оконная рама, отражение и комната за стеклом смещаются по экрану с разной скоростью. Если переносить весь предыдущий кадр по движению стекла, отражение будет тянуться за рамой.
 
@@ -27,7 +27,7 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 ### Как посмотреть нативный рендер
 
-В репозитории [LucentPath_Renderer](Assets/Settings/LucentPath_Renderer.asset) настроен на Ray Reconstruction. Для нативного рендера в **Reconstruction → Method → Mode** выберите **Native**. Затем в **Native Denoiser → A-Trous Filter → Denoiser Mode** выберите один из режимов.
+В [LucentPath_Renderer](Assets/Settings/LucentPath_Renderer.asset) по умолчанию выбран **Native** в разделе **Reconstruction → Method → Mode**. В разделе **Native Denoiser → A-Trous Filter → Denoiser Mode** можно выбрать один из трёх режимов.
 
 | Режим | Что меняется |
 | --- | --- |
@@ -64,4 +64,4 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 ## Производительность
 
-В двух запусках Windows Release на RTX 5070 при 1920 × 1080, Native с Checkerboard, 1 SPP и лимитах 3 / 4 / 4 отскока время GPU по 95-му перцентилю в движении составило **25,61–26,79 мс** внутри Kitchen и **30,39–31,67 мс** у стекла. DLSS, Ray Reconstruction и генерация кадров были отключены. Для стабильных 40 кадров в секунду бюджет составляет 25 мс. В движении обе точки наблюдения пока выходят за него.
+Замеры проводились до обновления материалов и освещения Kitchen. В двух запусках Windows Release на RTX 5070 при 1920 × 1080, Native с Checkerboard, 1 SPP и лимитах 3 / 4 / 4 отскока время GPU по 95-му перцентилю в движении составило **25,61–26,79 мс** внутри Kitchen и **30,39–31,67 мс** у стекла. DLSS, Ray Reconstruction и генерация кадров были отключены. Для стабильных 40 кадров в секунду бюджет составляет 25 мс. В движении обе точки наблюдения пока выходят за него.

@@ -6,7 +6,7 @@
 
 ![Kitchen rendered by LucentPath, with pendant lights reflected in the windows behind the island](docs/images/kitchen.png)
 
-*Kitchen · 2560 × 1440 output · 1 sample per pixel · DLSS Quality with Ray Reconstruction · GeForce RTX 5070. Frame Generation was off.*
+*Kitchen · 1920 × 1080 · Native · 1 sample per pixel · GeForce RTX 5070. DLSS and Frame Generation were off.*
 
 Look at the pendant lights in the window. As the camera moves, the window frame, the reflected lights and the room behind the glass move differently on screen. Reprojecting all three with the motion of the window would drag the lighting along with the glass.
 
@@ -22,7 +22,7 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 1. In Unity Hub, add the cloned folder that contains `Assets`, `Packages` and `ProjectSettings`. Open it with the [recorded Editor version](ProjectSettings/ProjectVersion.txt). Keep Git on your PATH for the [package dependencies](Packages/manifest.json).
 2. Open [Kitchen](Assets/Scenes/Kitchen.unity) and press **Play**. Click the Game view. Hold **RMB** to look around, use **WASD** to move and **Q / E** to descend or ascend. **Left Shift** speeds up movement and **Left Ctrl** slows it down.
-3. Open **Window → Analysis → Rendering Debugger → LucentPath**. Check **Reconstruction Active** and **Samples Per Pixel** for the game camera. The checked-in renderer requests Ray Reconstruction. To try the native pipeline, follow the [native setup](docs/running.md#native-setup).
+3. Open **Window → Analysis → Rendering Debugger → LucentPath**. Check **Reconstruction Active** and **Samples Per Pixel** for the game camera. The project starts in Native mode. See [native setup](docs/running.md#native-setup) to compare checkerboard and full-rate rendering.
 
 ## What runs on the GPU
 
@@ -38,7 +38,7 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 - **Author a scene** with the [renderer and material guide](docs/running.md). Try [Lights](Assets/Scenes/Lights.unity) for direct lighting, [Mirror](Assets/Scenes/Mirror.unity) for reflections and [Glass](Assets/Scenes/Glass.unity) for transmission.
 - **Read the implementation** starting with the [URP renderer](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs), the [dispatch loop](Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) and the [ray generation shader](Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace).
-- **Profile the frame** using the [Kitchen measurements and capture protocol](docs/performance.md). The native 1080p tests use a different reconstruction path from the image above.
+- **Profile the frame** using the [Kitchen measurements and capture protocol](docs/performance.md). The published timings predate the material and lighting changes shown above.
 
 ## Scope
 

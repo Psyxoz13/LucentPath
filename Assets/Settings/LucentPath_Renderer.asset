@@ -40,7 +40,7 @@ MonoBehaviour:
   FxaaShader: {fileID: 4800000, guid: db4c1057661b423c9a1c952c77de53fd, type: 3}
   BloomShader: {fileID: 4800000, guid: 7d017dfa7245498cadf919d37062e3d6, type: 3}
   DlssSettings:
-    Quality: 1
+    Quality: 0
     IsSceneViewAllowed: 1
     IsDisableWhenDebugViewIsEnabled: 1
     IsFallbackToNativeWhenUnavailable: 0
@@ -74,8 +74,8 @@ MonoBehaviour:
   StreamlineSettings:
     ReflexMode: 0
     FrameGeneration: 0
-    IsStreamlineEnabled: 1
-    IsDlssRayReconstructionEnabled: 1
+    IsStreamlineEnabled: 0
+    IsDlssRayReconstructionEnabled: 0
     IsSceneViewAllowed: 1
     IsFallbackToUnityDlssOrNative: 0
     IsWarnWhenUnavailable: 1
