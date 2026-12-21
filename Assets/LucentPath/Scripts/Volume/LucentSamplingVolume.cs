@@ -6,6 +6,7 @@ using UnityEngine.Rendering.Universal;
 namespace LucentPath.Rendering
 {
     [Serializable, VolumeComponentMenu("LucentPath/Sampling")]
+    [DisplayInfo(name = "LucentPath Sampling")]
     [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
     public sealed class LucentSamplingVolume : VolumeComponent
     {

@@ -84,65 +84,75 @@ namespace LucentPath.Editor.Volume
     [CustomEditor(typeof(LucentSamplingVolume))]
     internal sealed class LucentSamplingVolumeEditor : LucentRenderDefaultsVolumeEditor<LucentSamplingVolume>
     {
-        protected override void DrawSceneOverride()
+        private readonly System.Collections.Generic.Dictionary<string, (SerializedDataParameter parameter, GUIContent label)> _fields = new();
+
+        public override void OnEnable()
         {
-            var adaptive = Unpack(serializedObject.FindProperty(nameof(LucentSamplingVolume.AdaptiveSampling)));
-            if (!adaptive.overrideState.boolValue || adaptive.value.boolValue ||
-                adaptive.overrideState.hasMultipleDifferentValues || adaptive.value.hasMultipleDifferentValues)
+            _fields.Clear();
+            foreach (var field in typeof(LucentSamplingVolume).GetFields())
             {
-                base.DrawSceneOverride();
-                return;
+                if (!typeof(VolumeParameter).IsAssignableFrom(field.FieldType))
+                    continue;
+
+                var parameter = Unpack(serializedObject.FindProperty(field.Name));
+                var label = parameter.GetAttribute<InspectorNameAttribute>()?.displayName ?? parameter.displayName;
+                _fields.Add(field.Name, (parameter, new GUIContent(label, parameter.GetAttribute<TooltipAttribute>()?.tooltip)));
+            }
+        }
+
+        protected override void DrawSceneOverride() => DrawSettings(null);
+        protected override void DrawRendererDefaults(SerializedObject renderer) => DrawSettings(renderer);
+
+        private bool DrawParameter(string name, SerializedProperty setting, int? upperLimit = null)
+        {
+            var (parameter, label) = _fields[name];
+            if (setting == null)
+            {
+                PropertyField(parameter, label);
+                return parameter.value.propertyType != SerializedPropertyType.Boolean ||
+                    parameter.overrideState.hasMultipleDifferentValues || !parameter.overrideState.boolValue ||
+                    parameter.value.hasMultipleDifferentValues || parameter.value.boolValue;
             }
 
-            PropertyField(Unpack(serializedObject.FindProperty(nameof(LucentSamplingVolume.SamplesPerPixel))));
-            PropertyField(adaptive);
+            if (parameter.GetObjectRef<VolumeParameter>() is LucentClampedBudgetParameter limit)
+                EditorGUILayout.IntSlider(setting, limit.Min, upperLimit ?? limit.Max, label);
+            else
+                EditorGUILayout.PropertyField(setting, label);
+            return setting.propertyType != SerializedPropertyType.Boolean || setting.boolValue;
         }
 
-        protected override void DrawRendererDefaults(SerializedObject renderer)
+        private static void Heading(string label)
         {
-            var path = renderer.FindProperty(nameof(LucentPathRendererSettings.PathTracingSettings));
-            EditorGUILayout.IntSlider(path.FindPropertyRelative(nameof(PathTracingSettings.SamplesPerPixel)), 1, 8);
-            var adaptive = renderer.FindProperty(nameof(LucentPathRendererSettings.SamplerSettings))
+            EditorGUILayout.Space(10);
+            EditorGUILayout.LabelField(label, EditorStyles.boldLabel);
+            EditorGUILayout.Space(4);
+        }
+
+        private void DrawSettings(SerializedObject renderer)
+        {
+            var path = renderer?.FindProperty(nameof(LucentPathRendererSettings.PathTracingSettings));
+            DrawParameter(nameof(LucentSamplingVolume.SamplesPerPixel), path?.FindPropertyRelative(nameof(PathTracingSettings.SamplesPerPixel)));
+            var adaptive = renderer?.FindProperty(nameof(LucentPathRendererSettings.SamplerSettings))
                 .FindPropertyRelative(nameof(SamplerSettings.Adaptive));
-            var enabled = adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.IsEnabled));
-            EditorGUILayout.PropertyField(enabled, new GUIContent("Adaptive Sampling", "Allocate paths by visibility and history with the Native denoiser. Full Rate, REBLUR and Ray Reconstruction use dense input."));
-            if (enabled.boolValue)
-                DrawAdaptiveSettings(adaptive);
+            if (!DrawParameter(nameof(LucentSamplingVolume.AdaptiveSampling), adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.IsEnabled))))
+                return;
 
-            using var card = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
-            var checkerboard = renderer.FindProperty(nameof(LucentPathRendererSettings.CheckerboardSettings));
-            var pattern = checkerboard.FindPropertyRelative(nameof(CheckerboardSettings.IsEnabled));
-            EditorGUILayout.PropertyField(pattern, new GUIContent("Checkerboard", "With Adaptive Sampling, shade only the current diagonal after budget allocation. A 55% budget shades about 27.5% of the frame."));
-            if (pattern.boolValue && !enabled.boolValue)
-                EditorGUILayout.IntSlider(checkerboard.FindPropertyRelative(nameof(CheckerboardSettings.FullRateHistoryFrames)),
-                    0, 64, new GUIContent("Full Rate (frames)", "Shade pixels with shorter history every frame."));
-        }
+            var total = adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.ShadedPixels));
+            DrawParameter(nameof(LucentSamplingVolume.ShadedPixels), total);
+            var uniform = adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.UniformCoverage));
+            if (uniform != null && uniform.intValue > total.intValue)
+                uniform.intValue = total.intValue;
+            DrawParameter(nameof(LucentSamplingVolume.UniformCoverage), uniform, total?.intValue);
 
-        private static void DrawAdaptiveSettings(SerializedProperty adaptive)
-        {
-            var total = adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.ShadedPixels));
-            EditorGUILayout.IntSlider(total, 25, 100, new GUIContent("Pixel Budget (%)", "Pixel budget before checkerboard. Each shaded pixel receives the selected SPP. At 100% the weights have no effect."));
-            var baseline = adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.UniformCoverage));
-            baseline.intValue = Mathf.Clamp(baseline.intValue, 25, total.intValue);
-            EditorGUILayout.IntSlider(baseline, 25, total.intValue, new GUIContent("Uniform Sampling (%)", "Reserved within the total. A 50% reserve refreshes complete blocks in two frames, or four with checkerboard. Set below Pixel Budget to leave room for adaptive updates."));
-            EditorGUILayout.Space(12);
-            EditorGUILayout.LabelField(new GUIContent("Sampling Priorities", "Newly visible surfaces take priority. Weights split the remaining budget. Unused shares are redistributed. With all weights at zero, allocation follows pixel counts."), EditorStyles.boldLabel);
-            EditorGUILayout.Space(4);
-            var thinWeight = adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.ThinWeight));
-            EditorGUILayout.IntSlider(thinWeight, 0, 100, new GUIContent("Thin Geometry", "Relative share for a center mismatch or a mixed surface visible in very few coverage taps."));
-            var edgeWeight = adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.EdgeWeight));
-            EditorGUILayout.IntSlider(edgeWeight, 0, 100, new GUIContent("Object Edges", "Relative share for remaining silhouettes and their immediate neighbors."));
-            var youngWeight = adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.YoungWeight));
-            EditorGUILayout.IntSlider(youngWeight, 0, 100, new GUIContent("Short History", "Relative share for non-edge pixels with short history."));
-            var interiorWeight = adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.InteriorWeight));
-            EditorGUILayout.IntSlider(interiorWeight, 0, 100, new GUIContent("Stable History", "Relative share for the remaining pixels, including interiors with stable history."));
-            EditorGUILayout.Space(12);
-            EditorGUILayout.LabelField("Priority Rules", EditorStyles.boldLabel);
-            EditorGUILayout.Space(4);
-            EditorGUILayout.IntSlider(adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.ThinCoverage)), 0, 3,
-                new GUIContent("Thin Geometry ≤ N/4 px", "At 2, a mixed edge pixel uses the Thin Geometry weight if 0, 1 or 2 of 4 visibility samples hit the shaded object. At 3 hits it uses Object Edges. Raising the threshold includes more edges. A center mismatch always counts as thin."));
-            EditorGUILayout.IntSlider(adaptive.FindPropertyRelative(nameof(AdaptiveSamplingSettings.HistoryFrames)), 0, 64,
-                new GUIContent("Short History < N frames", "At 16, non-edge surfaces use the Short History weight until their history reaches 16 frames, then Stable History. Raise this to keep the first weight longer. Zero skips Short History. Neither threshold changes the pixel budget."));
+            Heading("Sampling Priorities");
+            DrawParameter(nameof(LucentSamplingVolume.ThinWeight), adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.ThinWeight)));
+            DrawParameter(nameof(LucentSamplingVolume.EdgeWeight), adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.EdgeWeight)));
+            DrawParameter(nameof(LucentSamplingVolume.YoungWeight), adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.YoungWeight)));
+            DrawParameter(nameof(LucentSamplingVolume.InteriorWeight), adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.InteriorWeight)));
+
+            Heading("Priority Rules");
+            DrawParameter(nameof(LucentSamplingVolume.ThinCoverage), adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.ThinCoverage)));
+            DrawParameter(nameof(LucentSamplingVolume.HistoryFrames), adaptive?.FindPropertyRelative(nameof(AdaptiveSamplingSettings.HistoryFrames)));
         }
     }
 

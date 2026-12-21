@@ -162,6 +162,33 @@ MonoBehaviour:
   SamplesPerPixel:
     m_OverrideState: 1
     m_Value: 1
+  AdaptiveSampling:
+    m_OverrideState: 1
+    m_Value: 1
+  ShadedPixels:
+    m_OverrideState: 1
+    m_Value: 75
+  UniformCoverage:
+    m_OverrideState: 1
+    m_Value: 35
+  ThinWeight:
+    m_OverrideState: 1
+    m_Value: 40
+  EdgeWeight:
+    m_OverrideState: 1
+    m_Value: 30
+  YoungWeight:
+    m_OverrideState: 1
+    m_Value: 20
+  InteriorWeight:
+    m_OverrideState: 1
+    m_Value: 10
+  ThinCoverage:
+    m_OverrideState: 1
+    m_Value: 2
+  HistoryFrames:
+    m_OverrideState: 1
+    m_Value: 16
 --- !u!114 &-6335409530604852063
 MonoBehaviour:
   m_ObjectHideFlags: 3

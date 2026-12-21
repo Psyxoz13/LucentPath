@@ -16,10 +16,18 @@ namespace LucentPath.EditorUi.RendererSettings
                 var checkerboard = Asset.CheckerboardSettings;
                 AddToggleField(parent, "Enabled", () => checkerboard.IsEnabled, value => checkerboard.IsEnabled = value,
                     "With Adaptive Sampling, shade only the current diagonal after budget allocation. A 55% budget shades about 27.5% of the frame.");
-                RegisterConditionalElement(AddIntSliderField(parent, "Full Rate (frames)",
+                var fullRate = AddIntSliderField(parent, "Full Rate (frames)",
                     () => checkerboard.FullRateHistoryFrames, value => checkerboard.FullRateHistoryFrames = value, 0, 64,
-                    "Shade pixels with shorter history every frame. Adaptive Sampling uses its own age threshold."),
-                    () => checkerboard.IsEnabled && !Asset.SamplerSettings.Adaptive.IsEnabled);
+                    "Shade pixels with shorter history every frame.");
+                RegisterConditionalElement(fullRate, () => checkerboard.IsEnabled);
+                RegisterUiToolkitRefresh(() => fullRate.SetEnabled(!Asset.SamplerSettings.Adaptive.IsEnabled));
+
+                var note = new Label("Adaptive Sampling keeps checkerboard at half rate even for pixels with short history.");
+                note.style.fontSize = 11;
+                note.style.whiteSpace = WhiteSpace.Normal;
+                note.style.opacity = 0.8f;
+                parent.Add(note);
+                RegisterConditionalElement(note, () => checkerboard.IsEnabled && Asset.SamplerSettings.Adaptive.IsEnabled);
                 AddReconstructionSettings(parent, () => checkerboard.IsEnabled);
             }
         }
