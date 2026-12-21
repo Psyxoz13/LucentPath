@@ -974,7 +974,9 @@ void RayGenMain()
     Hit hit;
     GpuSurfaceHit surfaceHit;
     DxrTraceAndResolveBounce(pixelIndex, pathIndex, state, hit, surfaceHit);
-    StorePathState(pathIndex, state);
+    if (!IsPathActive(state) || state.depth == 0u || IsInsideDielectricVolume(state) ||
+        (_PathPlane == PATH_PLANE_SECOND_DELTA_REFLECTION && state.depth == 2u))
+        StorePathState(pathIndex, state);
 }
 
 [shader("miss")]
