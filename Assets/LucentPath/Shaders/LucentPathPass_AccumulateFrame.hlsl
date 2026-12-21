@@ -246,6 +246,8 @@ bool ValidateReflectionHistory(
         return false;
     if (currentGuide2.z != prevGuide2.z || !SameSurfaceIdentity(currentGuide1, prevGuide1))
         return false;
+    if (IsSmoothReflectionHistory(currentGuide2.y) != IsSmoothReflectionHistory(prevGuide2.y))
+        return false;
 
     float roughness = saturate(currentGuide2.y);
     float directionThreshold = max(lerp(0.995, _TemporalNormalRejectThreshold, roughness), _TemporalNormalRejectThreshold);
@@ -1285,9 +1287,8 @@ bool ResolveSignalHistory(
     }
 
 #if defined(LUCENT_ACCUMULATE_SPECULAR)
-    float reflectionAlpha = currentGuide2.y * currentGuide2.y;
     if (signalKind == PATH_SIGNAL_REFLECTION && !skyHistory && currentGuide2.z >= 0.0 &&
-        reflectionAlpha <= REFLECTION_HISTORY_MAX_SPECULAR_ALPHA && motionPixels > REFLECTION_HISTORY_LIMIT_MOTION_PIXELS)
+        IsSmoothReflectionHistory(currentGuide2.y) && motionPixels > REFLECTION_HISTORY_LIMIT_MOTION_PIXELS)
     {
         float historyLuminance = ComputeLuminance(historySignal.rgb);
         float currentLuminance = ComputeLuminance(currentSignal.rgb);

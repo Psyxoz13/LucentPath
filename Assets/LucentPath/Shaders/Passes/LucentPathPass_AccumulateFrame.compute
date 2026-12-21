@@ -31,6 +31,12 @@ Texture2D<uint2> _PrevReflectionLightSupport;
 int _PointLightConfigurationChanged;
 static const float REFLECTION_HISTORY_LIMIT_MOTION_PIXELS = 0.5;
 static const float REFLECTION_HISTORY_MAX_SPECULAR_ALPHA = 1e-3;
+
+bool IsSmoothReflectionHistory(float roughness)
+{
+    return roughness * roughness <= REFLECTION_HISTORY_MAX_SPECULAR_ALPHA;
+}
+
 #include "../LucentPathPass_AccumulateFrame.hlsl"
 #endif
 
