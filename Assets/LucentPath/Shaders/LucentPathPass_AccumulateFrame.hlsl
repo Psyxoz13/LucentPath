@@ -1271,12 +1271,13 @@ bool ResolveSignalHistory(
     }
 
 #if defined(LUCENT_ACCUMULATE_SPECULAR)
-    if (!skyHistory && (signalKind == PATH_SIGNAL_TRANSMISSION ||
-        (signalKind == PATH_SIGNAL_REFLECTION && (IsSmoothReflectionHistory(currentGuide2.y) || _ReflectionPrePassRadius <= 0.0))))
+    if (!skyHistory && signalKind == PATH_SIGNAL_REFLECTION &&
+        (IsSmoothReflectionHistory(currentGuide2.y) || _ReflectionPrePassRadius <= 0.0) &&
+        !(_TransmissionGuide2.Load(int3(pixel, 0)).x == GUIDE_PATH_KIND_TRANSMISSION &&
+          IsSkyGuide(_TransmissionGuide0.Load(int3(pixel, 0)))))
     {
         float2 parallax = abs((currentGuide1.xy - _Guide1.Load(int3(pixel, 0)).xy) * float2(_Width, _Height));
-        float radius = signalKind == PATH_SIGNAL_TRANSMISSION ? 1.0 : REFLECTION_MIN_HISTORY_RADIUS;
-        float2 overlap = saturate(radius - parallax);
+        float2 overlap = saturate(REFLECTION_HISTORY_PARALLAX_RADIUS - parallax);
         float support = overlap.x * overlap.y;
         historyConfidence *= support;
         currentWeight = max(currentWeight, 1.0 - support);
@@ -1295,8 +1296,6 @@ bool ResolveSignalHistory(
     historyAlpha = currentWeight > 0.0 ? currentWeight / totalSamples : 0.0;
     // A reconstructed checkerboard observation does not add to the age.
     float historyLength = foldCurrentSample ? min(totalSamples, (float)_MaxHistoryLength) : prevHistoryLength;
-    if (!foldCurrentSample && signalKind == PATH_SIGNAL_TRANSMISSION && currentWeight > 0.0)
-        historyLength = max(1.0, effectivePrevHistoryLength);
     if (signalKind == PATH_SIGNAL_REFLECTION)
     {
         historyAlpha = lerp(1.0, historyAlpha, saturate(historyFootprintCoverage));

@@ -37,7 +37,7 @@ Texture2D<uint2> _ReflectionLightSupport;
 Texture2D<uint2> _PrevReflectionLightSupport;
 int _PointLightConfigurationChanged;
 
-static const float REFLECTION_MIN_HISTORY_RADIUS = 2.0;
+static const float REFLECTION_HISTORY_PARALLAX_RADIUS = 2.0;
 static const float SURFACE_HISTORY_MIN_COVERAGE = 1.0 - 1e-4;
 
 #include "../LucentPathPass_AccumulateFrame.hlsl"
