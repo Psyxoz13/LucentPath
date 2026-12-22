@@ -4,7 +4,7 @@
 
 [Русский](README.ru.md) · [Running the renderer](docs/running.md) · [Inside a frame](docs/rendering.md) · [GPU measurements](docs/performance.md)
 
-![Kitchen rendered by LucentPath, with pendant lights reflected in the windows behind the island](docs/images/kitchen.png)
+![Kitchen rendered by LucentPath, with pendant lights reflected in the windows behind the island](docs/images/kitchen-overview.png)
 
 *Kitchen · 1920 × 1080 · Native · 1 sample per pixel · GeForce RTX 5070. DLSS and Frame Generation were off.*
 
@@ -16,7 +16,7 @@ LucentPath keeps separate histories for surface lighting, reflection and transmi
 
 Open any frame at full resolution. Captured in Unity Game view at 1920 × 1080.
 
-| [![Pendant reflected in polished marble](docs/images/kitchen-marble.png)](docs/images/kitchen-marble.png)<br>Pendant reflected in polished marble | [![Glass, satin plastic and ceramic](docs/images/kitchen-counter.png)](docs/images/kitchen-counter.png)<br>Glass, satin plastic and ceramic |
+| [![Pendant reflected in polished marble](docs/images/kitchen-marble.png)](docs/images/kitchen-marble.png)<br>Pendant reflected in polished marble | [![Glass, satin plastic and ceramic](docs/images/kitchen-vase.png)](docs/images/kitchen-vase.png)<br>Glass, satin plastic and ceramic |
 | :--- | :--- |
 | [![Fine details and soft shadows](docs/images/kitchen-plane.png)](docs/images/kitchen-plane.png)<br>Fine details and soft shadows | [![Upholstery in side light](docs/images/kitchen-dining.png)](docs/images/kitchen-dining.png)<br>Upholstery in side light |
 
