@@ -167,7 +167,10 @@ namespace LucentPath.Rendering
                     ? DlssRenderPlan.Native(outputWidth, outputHeight)
                     : _dlss.ResolveRenderPlan(camera, outputWidth, outputHeight, debugView);
             }
-            bool useCheckerboard = !nativeFullRate && !useRayReconstruction && _resources.Asset.CheckerboardSettings.IsEnabled;
+            bool upscaling = dlssPlan.IsIntegration &&
+                (dlssPlan.InputWidth < dlssPlan.OutputWidth || dlssPlan.InputHeight < dlssPlan.OutputHeight);
+            bool allowSparseShading = !nativeFullRate && !useRayReconstruction && !upscaling;
+            bool useCheckerboard = allowSparseShading && _resources.Asset.CheckerboardSettings.IsEnabled;
 
             var state = _cameraResources.GetCameraState(camera);
             bool useFrameGeneration = isFrameGenerationCamera && !debugView &&
@@ -222,7 +225,7 @@ namespace LucentPath.Rendering
             var lensState = CameraLensState.Resolve(camera);
             _cameraResources.EnsureStableTaaGuides(state, useNativeTaaJitter, useNativeTaaJitter && lensState.ApertureRadius == 0f);
             var sampling = settings.Adaptive;
-            bool adaptive = sampling.IsEnabled && !nativeFullRate && !useRayReconstruction &&
+            bool adaptive = sampling.IsEnabled && allowSparseShading &&
                 _resources.CheckerboardResolve.Compute != null;
             int percent = adaptive ? Mathf.Clamp(sampling.ShadedPixels, 25, 100) : 0;
             int pixels = state.Width * state.Height;
@@ -385,10 +388,12 @@ namespace LucentPath.Rendering
 
             _sceneUploader.BuildLightsFromCullingResults(cullingResults, out GpuLight[] lights, out int analyticAreaLightCount);
             var pointLightConfiguration = 0;
+            bool accumulateDlss = useDlssJitter && !dlssSettings.IsDlaaMode && !useRayReconstruction && !debugView &&
+                _resources.DlssStationaryResolve.Compute != null && _resources.DlssMotionResolve.Compute != null;
             var taaLightConfiguration = 0;
             foreach (GpuLight light in lights)
             {
-                if (useNativeTaaJitter)
+                if (useNativeTaaJitter || accumulateDlss)
                     taaLightConfiguration = unchecked(taaLightConfiguration + HashCode.Combine(light.PositionRange,
                         light.DirectionType, light.ColorIntensity, light.SpotAngles, light.AreaData, light.Right, light.Up));
 
@@ -481,6 +486,16 @@ namespace LucentPath.Rendering
                 _denoise.Dispatch(cmd, state, groupsX, groupsY, useReblur ? state.Reblur : null);
             }
 
+            bool referenceEligible = (useNativeTaaJitter || accumulateDlss) && !rtasCullingResults.transformsChanged;
+#if UNITY_EDITOR
+            referenceEligible &= state.LastEditorInvalidationVersion == editorInvalidationVersion;
+#endif
+            int referenceSceneSignature = referenceEligible
+                ? HashCode.Combine(taaLightConfiguration, _materialTable.Revision, _skyboxBaker.Revision,
+                    RenderSettings.skybox != null, RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor,
+                    RenderSettings.ambientGroundColor)
+                : 0;
+
             if (dlssPlan.IsIntegration && !useRayReconstruction)
             {
                 _prepareBuffers.Dispatch(cmd, state, gpuProj, prepareBuffersMotionVectorSpace, groupsX, groupsY);
@@ -527,10 +542,35 @@ namespace LucentPath.Rendering
                 cmd.EndSample(_dlssSuperResolutionMarker);
 
                 if (dlssSucceeded)
-                {
                     presentationSource = state.DlssOutput;
-                }
             }
+
+            if (accumulateDlss && dlssSucceeded && !resetHistory && referenceEligible &&
+                state.IsLastPresentationUsedDlss && state.DlssSceneSignature == referenceSceneSignature)
+            {
+                _cameraResources.EnsureDlssHistory(state);
+                if (state.LastViewProj.Equals(nonJitteredViewProj))
+                {
+                    _kernels.DispatchDlssStationaryResolve(cmd, state);
+                }
+                else
+                {
+                    if (state.HasDlssHistory)
+                        _kernels.DispatchDlssMotionResolve(cmd, state);
+                    (state.DlssOutput, state.DlssHistory) = (state.DlssHistory, state.DlssOutput);
+                    state.DlssStationarySamples = 0;
+                }
+
+                state.HasDlssHistory = true;
+                presentationSource = state.DlssHistory;
+            }
+            else
+            {
+                state.DlssStationarySamples = 0;
+                state.HasDlssHistory = false;
+            }
+
+            state.DlssSceneSignature = referenceSceneSignature;
 
             bool taaSucceeded = false;
 
@@ -539,15 +579,6 @@ namespace LucentPath.Rendering
                 bool hasTaaHistory = state.IsValid && state.IsLastPresentationUsedTaa;
                 if (!state.UsesAdaptiveCoverage && state.TaaSubpixelOwners != null)
                     _pathTracingRayGen.DispatchTaaCoverage(cmd, state);
-                bool referenceEligible = useNativeTaaJitter && !rtasCullingResults.transformsChanged;
-#if UNITY_EDITOR
-                referenceEligible &= state.LastEditorInvalidationVersion == editorInvalidationVersion;
-#endif
-                int referenceSceneSignature = referenceEligible
-                    ? HashCode.Combine(taaLightConfiguration, _materialTable.Revision, _skyboxBaker.Revision,
-                        RenderSettings.skybox != null, RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor,
-                        RenderSettings.ambientGroundColor)
-                    : 0;
                 bool sceneHistoryMatches = hasTaaHistory && referenceEligible && state.TaaReferenceSceneSignature == referenceSceneSignature;
                 if (!sceneHistoryMatches)
                     state.TaaReferenceSample = -1;

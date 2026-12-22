@@ -441,6 +441,17 @@ namespace LucentPath.Rendering
             }
         }
 
+        public void EnsureDlssHistory(CameraState state)
+        {
+            if (IsRtHandleValid(state.DlssHistory, state.OutputWidth, state.OutputHeight))
+                return;
+
+            ReleaseRtHandle(ref state.DlssHistory);
+            state.DlssStationarySamples = 0;
+            state.HasDlssHistory = false;
+            state.DlssHistory = CreateCameraTexture(state.DlssOutput.rt.descriptor, "DXR DLSS History", FilterMode.Point);
+        }
+
         public void EnsureStableTaaGuides(CameraState state, bool useStableTaaGuides, bool useSubpixelCoverage)
         {
             if (!useStableTaaGuides)
@@ -594,6 +605,9 @@ namespace LucentPath.Rendering
             }
             ReleaseRtHandle(ref state.DlssTransparencyMask);
             ReleaseRtHandle(ref state.DlssBiasColorMask);
+            ReleaseRtHandle(ref state.DlssHistory);
+            state.DlssStationarySamples = 0;
+            state.HasDlssHistory = false;
             ReleaseRtHandle(ref state.DlssOutput);
         }
 

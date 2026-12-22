@@ -76,6 +76,10 @@ namespace LucentPath.Rendering
         public RTHandle PreparedDepth;
         public RTHandle PreparedMotionVectors;
         public RTHandle DlssOutput;
+        public RTHandle DlssHistory;
+        public int DlssStationarySamples;
+        public bool HasDlssHistory;
+        public int DlssSceneSignature;
         public RTHandle DlssTransparencyMask;
         public RTHandle DlssBiasColorMask;
 

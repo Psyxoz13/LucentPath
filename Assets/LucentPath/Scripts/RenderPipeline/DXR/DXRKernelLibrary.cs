@@ -155,6 +155,14 @@ namespace LucentPath.Rendering
                 ? FindKernel(taaCompute, "TAA Resolve", "CSTaaResolve")
                 : default;
 
+            _pipelineResources.DlssMotionResolve = taaCompute != null
+                ? FindKernel(taaCompute, "DLSS Motion Resolve", "CSDlssMotionResolve")
+                : default;
+
+            _pipelineResources.DlssStationaryResolve = taaCompute != null
+                ? FindKernel(taaCompute, "DLSS Stationary Resolve", "CSDlssStationaryResolve")
+                : default;
+
             _pipelineResources.AntiFirefly = taaCompute != null
                 ? FindKernel(taaCompute, "Anti-Firefly", "CSAntiFirefly")
                 : default;
@@ -881,6 +889,39 @@ namespace LucentPath.Rendering
             DispatchCompute(cmd, _pipelineResources.AccumulateFrame, groupsX, groupsY);
             DispatchCompute(cmd, _pipelineResources.FinalizeBootstrapArgs, 1, 1);
             cmd.DispatchCompute(compute, _pipelineResources.BootstrapSurface.Kernel, state.DispatchArgsBuffer, 16);
+        }
+
+        public void DispatchDlssMotionResolve(CommandBuffer cmd, CameraState state)
+        {
+            var compute = _pipelineResources.DlssMotionResolve.Compute;
+            var kernel = _pipelineResources.DlssMotionResolve.Kernel;
+            cmd.SetComputeIntParam(compute, WidthProperty, state.OutputWidth);
+            cmd.SetComputeIntParam(compute, HeightProperty, state.OutputHeight);
+            cmd.SetComputeTextureParam(compute, kernel, TaaOutputProperty, state.DlssOutput.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaPrevColorProperty, state.DlssHistory.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, Guide0Property, state.SurfaceSignal.Guide0.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, Guide2Property, state.SurfaceSignal.Guide2.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PrevGuide0Property, state.SurfaceSignal.PrevGuide0.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaMotionGuideProperty, state.SurfaceSignal.Guide1.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaPrevSurfaceGuideProperty, state.SurfaceSignal.PrevGuide1.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide1Property, state.TransmissionSignal.Guide1.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PrevTransmissionGuide1Property, state.TransmissionSignal.PrevGuide1.nameID);
+            cmd.DispatchCompute(compute, kernel, (state.OutputWidth + 7) / 8, (state.OutputHeight + 7) / 8, 1);
+        }
+
+        public void DispatchDlssStationaryResolve(CommandBuffer cmd, CameraState state)
+        {
+            var compute = _pipelineResources.DlssStationaryResolve.Compute;
+            var kernel = _pipelineResources.DlssStationaryResolve.Kernel;
+            const int maxSamples = 128;
+            int samples = Mathf.Min(state.DlssStationarySamples + 1, maxSamples);
+            cmd.SetComputeIntParam(compute, WidthProperty, state.OutputWidth);
+            cmd.SetComputeIntParam(compute, HeightProperty, state.OutputHeight);
+            cmd.SetComputeFloatParam(compute, TaaFeedbackProperty, 1f - 1f / samples);
+            cmd.SetComputeTextureParam(compute, kernel, TaaCurrentColorProperty, state.DlssOutput.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TaaOutputProperty, state.DlssHistory.nameID);
+            cmd.DispatchCompute(compute, kernel, (state.OutputWidth + 7) / 8, (state.OutputHeight + 7) / 8, 1);
+            state.DlssStationarySamples = samples;
         }
 
         public bool TryDispatchAntiFirefly(CommandBuffer cmd, CameraState state, RTHandle input, RTHandle output)

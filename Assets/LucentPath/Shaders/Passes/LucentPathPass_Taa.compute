@@ -1,5 +1,7 @@
 #pragma kernel CSTaaResolve
 #pragma kernel CSAntiFirefly
+#pragma kernel CSDlssStationaryResolve
+#pragma kernel CSDlssMotionResolve
 #pragma only_renderers d3d11 metal vulkan
 
 #include "../LucentPathReflectionFilter.hlsl"
@@ -753,4 +755,75 @@ void CSAntiFirefly(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThr
 
     color.rgb = luma > 1e-6 ? max(color.rgb, 0.0) * (clampedLuma / luma) : color.rgb;
     _AntiFireflyOutput[pixel] = color;
+}
+
+[numthreads(8, 8, 1)]
+void CSDlssStationaryResolve(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_Width || id.y >= (uint)_Height)
+        return;
+
+    float4 current = _TaaCurrentColor.Load(int3(id.xy, 0));
+    if (_TaaFeedback > 0.0)
+        current.rgb = lerp(current.rgb, _TaaOutput[id.xy].rgb, _TaaFeedback);
+    _TaaOutput[id.xy] = current;
+}
+
+Texture2D<float4> _Guide0;
+Texture2D<float4> _Guide2;
+Texture2D<float4> _PrevGuide0;
+Texture2D<float4> _PrevTransmissionGuide1;
+float2 _PrevCameraJitterUv;
+
+[numthreads(8, 8, 1)]
+void CSDlssMotionResolve(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_Width || id.y >= (uint)_Height)
+        return;
+
+    int2 pixel = int2(id.xy);
+    int2 size = int2(_Width, _Height);
+    uint w, h;
+    _TaaMotionGuide.GetDimensions(w, h);
+    int2 inputSize = int2(w, h);
+    float2 uv = (float2(pixel) + 0.5) / float2(size);
+    int3 coord = int3(clamp(int2((uv - _CameraJitterUv) * inputSize), 0, inputSize - 1), 0);
+    float4 primary = _TaaMotionGuide.Load(coord);
+    float4 transmission = _TransmissionGuide1.Load(coord);
+    bool through = transmission.z >= 0.0 && transmission.z != primary.z && any(transmission.xy != 0.0);
+    float2 motion = through ? transmission.xy : primary.xy;
+    float2 prevUv = uv - motion;
+    float2 prevCoord = (prevUv - _PrevCameraJitterUv) * inputSize;
+    if (primary.z < 0.0 || any(prevCoord < 0.0) || any(prevCoord >= inputSize))
+        return;
+
+    int3 previous = int3(int2(prevCoord), 0);
+    if (any(_TaaPrevSurfaceGuide.Load(previous).zw != primary.zw) ||
+        (through && any(_PrevTransmissionGuide1.Load(previous).zw != transmission.zw)))
+        return;
+
+    float expectedDepth = _Guide0.Load(coord).w + _Guide2.Load(coord).w;
+    if (expectedDepth <= 0.0 || abs(_PrevGuide0.Load(previous).w - expectedDepth) > 0.01 * expectedDepth)
+        return;
+
+    float2 position = prevUv * size - 0.5;
+    int2 origin = int2(floor(position));
+    if (any(origin < 0) || any(origin + 1 >= size))
+        return;
+
+    float2 f = frac(position);
+    float3 c00 = _TaaPrevColor.Load(int3(origin, 0)).rgb;
+    float3 c01 = _TaaPrevColor.Load(int3(origin + int2(0, 1), 0)).rgb;
+    float3 c10 = _TaaPrevColor.Load(int3(origin + int2(1, 0), 0)).rgb;
+    float3 c11 = _TaaPrevColor.Load(int3(origin + 1, 0)).rgb;
+    float3 history = lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
+    float4 current = _TaaOutput[pixel];
+    float3 low = min(min(c00, c01), min(c10, c11));
+    float3 high = max(max(c00, c01), max(c10, c11));
+    float3 contrast = max(high - low, abs(history - current.rgb)) / (0.03 + max(0.0, min(history, current.rgb)));
+    float delta = max(contrast.x, max(contrast.y, contrast.z));
+    float motionPixels = length(motion * inputSize);
+    float feedback = lerp(0.75, 0.5, saturate(motionPixels)) * (1.0 - smoothstep(0.14, 0.55, delta));
+    current.rgb = lerp(current.rgb, history, feedback);
+    _TaaOutput[pixel] = current;
 }

@@ -23,6 +23,8 @@ namespace LucentPath.Rendering
         public ComputeKernel BuildLightingAliases;
         public ComputeKernel TaaResolve;
         public ComputeKernel AntiFirefly;
+        public ComputeKernel DlssStationaryResolve;
+        public ComputeKernel DlssMotionResolve;
         public ComputeKernel HistoryFix;
         public ComputeKernel AtrousFilter;
         public ComputeKernel ShadeNee;
