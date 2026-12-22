@@ -180,7 +180,8 @@ float IndirectCapSurface(uint2 pixel)
 {
     if (_IndirectClampMultiplierSurface <= 0.0)
         return 0.0;
-    float trust = saturate(_IndirectClampHistoryMomentsSurface.Load(int3(pixel, 0)).z * _IndirectClampHistoryScale);
+    float trust = _IndirectClampHistoryScale > 0.0
+        ? saturate(_IndirectClampHistoryMomentsSurface.Load(int3(pixel, 0)).z * _IndirectClampHistoryScale) : 0.0;
     float curve = _IndirectClampHistoryLutSurface.SampleLevel(indirect_lut_linear_clamp_sampler, float2(trust, 0.5), 0).r;
     return _IndirectClampMultiplierSurface * max(curve, 0.0);
 }
@@ -189,7 +190,8 @@ float IndirectCapReflection(uint2 pixel)
 {
     if (_IndirectClampMultiplierReflection <= 0.0)
         return 0.0;
-    float trust = saturate(_IndirectClampHistoryMomentsReflection.Load(int3(pixel, 0)).z * _IndirectClampHistoryScale);
+    float trust = _IndirectClampHistoryScale > 0.0
+        ? saturate(_IndirectClampHistoryMomentsReflection.Load(int3(pixel, 0)).z * _IndirectClampHistoryScale) : 0.0;
     float curve = _IndirectClampHistoryLutReflection.SampleLevel(indirect_lut_linear_clamp_sampler, float2(trust, 0.5), 0).r;
     return _IndirectClampMultiplierReflection * max(curve, 0.0);
 }
@@ -198,7 +200,8 @@ float IndirectCapTransmission(uint2 pixel)
 {
     if (_IndirectClampMultiplierTransmission <= 0.0)
         return 0.0;
-    float trust = saturate(_IndirectClampHistoryMomentsTransmission.Load(int3(pixel, 0)).z * _IndirectClampHistoryScale);
+    float trust = _IndirectClampHistoryScale > 0.0
+        ? saturate(_IndirectClampHistoryMomentsTransmission.Load(int3(pixel, 0)).z * _IndirectClampHistoryScale) : 0.0;
     float curve = _IndirectClampHistoryLutTransmission.SampleLevel(indirect_lut_linear_clamp_sampler, float2(trust, 0.5), 0).r;
     return _IndirectClampMultiplierTransmission * max(curve, 0.0);
 }

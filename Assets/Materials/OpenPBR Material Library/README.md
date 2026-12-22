@@ -24,6 +24,12 @@ Presets are grouped by category folder so the library stays compact and easy to 
 - Spectral dispersion is intentionally absent because the renderer is RGB. Thin-film thickness is authored in micrometers, matching OpenPBR 1.1.1.
 - The exact official source mapping for each Unity material is recorded in `ASWF_OpenPBR_1.1.1_Source_Map.md`.
 
+## LucentPath calibration
+
+The source map records the starting examples. Matching ACEScg color inputs use Unity's AP1 to linear sRGB matrix followed by sRGB encoding for serialized Color fields. Radius vectors remain in millimeters. Named variants such as red car paint and red wax have artistic overrides. Thin diffuse presets use subsurface scattering for backlighting. The cutout control uses the left leaf of [ambientCG Leaf 001, CC0](https://ambientcg.com/view?id=Leaf001) with a red-channel coverage mask. The optional Subsurface Map shares the base UV transform and multiplies the subsurface tint.
+
+[ASWF examples](https://github.com/AcademySoftwareFoundation/OpenPBR/tree/v1.1.1/examples) · [Unity 6000.0 ShaderLab](https://docs.unity3d.com/6000.0/Documentation/Manual/SL-Properties.html) · [Unity ACES.hlsl](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.core/ShaderLibrary/ACES.hlsl)
+
 ## References
 
 - OpenPBR Surface specification v1.1.1, Academy Software Foundation.

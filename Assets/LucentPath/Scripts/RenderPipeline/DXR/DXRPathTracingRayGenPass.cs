@@ -265,7 +265,7 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingFloatParam(
                     shader,
                     "_IndirectClampHistoryScale",
-                    1f / Mathf.Max(1, _resources.Asset.TemporalHistorySettings.MaxHistoryLength));
+                    state.IndirectClampHistoryScale);
 
                 cmd.SetRayTracingTextureParam(
                     shader,

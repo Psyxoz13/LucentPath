@@ -367,6 +367,40 @@ MonoBehaviour:
   cropToFit:
     m_OverrideState: 1
     m_Value: 1
+--- !u!114 &-2078320648971196149
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 0}
+  m_Name: LucentCheckerboardVolume
+  m_EditorClassIdentifier: Assembly-CSharp:LucentPath.Rendering:LucentCheckerboardVolume
+  active: 1
+  <displayName>k__BackingField: 
+  IsEnabled:
+    <fieldHash>k__BackingField: -607370704
+    m_OverrideState: 1
+    m_Value: 1
+  FullRateHistoryFrames:
+    <fieldHash>k__BackingField: -128669920
+    m_OverrideState: 1
+    m_Value: 16
+  ReconstructionRadius:
+    <fieldHash>k__BackingField: 589381256
+    m_OverrideState: 1
+    m_Value: 2
+  NeighborNormalThreshold:
+    <fieldHash>k__BackingField: 1068082040
+    m_OverrideState: 1
+    m_Value: 0.9
+  NeighborDepthThreshold:
+    <fieldHash>k__BackingField: 1546782824
+    m_OverrideState: 1
+    m_Value: 0.1
 --- !u!114 &-1679512554746993186
 MonoBehaviour:
   m_ObjectHideFlags: 3

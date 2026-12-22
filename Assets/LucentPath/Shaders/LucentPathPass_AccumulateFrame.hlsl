@@ -112,9 +112,11 @@ void PreserveRepairUncertainty(
         repairResidual,
         spatialVariance,
         recoveryBoost);
-    moments.x = repairedLuminance;
     moments.w = max(moments.w, varianceFloor);
+#if !defined(LUCENT_ACCUMULATE_SPECULAR)
+    moments.x = repairedLuminance;
     moments.y = moments.x * moments.x + moments.w;
+#endif
 }
 
 float4 BuildHistoryRepairSignal(float spatialBlend, float historyConfidence, float variance)
@@ -485,7 +487,9 @@ void ApplySpatialVarianceFallback(float supportWeight, float spatialVariance, in
 
     spatialVariance *= SPATIAL_VARIANCE_HISTORY_LENGTH_THRESHOLD / max(moments.z, 1.0);
     moments.w = spatialVariance;
+#if !defined(LUCENT_ACCUMULATE_SPECULAR)
     moments.y = moments.x * moments.x + moments.w;
+#endif
 }
 
 SpatialNeighborhoodStats ComputeSpatialNeighborhoodStats(
@@ -1243,7 +1247,8 @@ bool ResolveSignalHistory(
     }
 
 #if defined(LUCENT_ACCUMULATE_SURFACE)
-    if (_SurfaceFastHistoryLength > 0 && signalKind == PATH_SIGNAL_SURFACE && !skyHistory && motionPixels > 0.5)
+    if (_SurfaceFastHistoryLength > 0 && signalKind == PATH_SIGNAL_SURFACE && !skyHistory &&
+        (historyFootprintCoverage < SURFACE_HISTORY_MIN_COVERAGE || _PointLightConfigurationChanged != 0))
     {
         float scale = SurfaceFastHistoryScale(int2(pixel), currentGuide0, currentGuide1, currentGuide2, ComputeLuminance(historySignal.rgb));
         historySignal.rgb *= scale;
@@ -1265,10 +1270,23 @@ bool ResolveSignalHistory(
             currentWeight = 1.0 - coverage;
     }
 
+#if defined(LUCENT_ACCUMULATE_SPECULAR)
+    if (!skyHistory && (signalKind == PATH_SIGNAL_TRANSMISSION ||
+        (signalKind == PATH_SIGNAL_REFLECTION && (IsSmoothReflectionHistory(currentGuide2.y) || _ReflectionPrePassRadius <= 0.0))))
+    {
+        float2 parallax = abs((currentGuide1.xy - _Guide1.Load(int3(pixel, 0)).xy) * float2(_Width, _Height));
+        float radius = signalKind == PATH_SIGNAL_TRANSMISSION ? 1.0 : REFLECTION_MIN_HISTORY_RADIUS;
+        float2 overlap = saturate(radius - parallax);
+        float support = overlap.x * overlap.y;
+        historyConfidence *= support;
+        currentWeight = max(currentWeight, 1.0 - support);
+    }
+#endif
     float effectivePrevHistoryLength = prevHistoryLength * historyConfidence;
+    float lightChange = 0.0;
     if (signalKind == PATH_SIGNAL_REFLECTION && !skyHistory)
     {
-        float lightChange = ReflectionLightChange(pixel, bestHistoryPixel);
+        lightChange = ReflectionLightChange(pixel, bestHistoryPixel);
         effectivePrevHistoryLength = lerp(effectivePrevHistoryLength, min(effectivePrevHistoryLength, 0.25), lightChange);
         historyConfidence *= (1.0 - lightChange);
         currentWeight = max(currentWeight, lightChange);
@@ -1277,6 +1295,8 @@ bool ResolveSignalHistory(
     historyAlpha = currentWeight > 0.0 ? currentWeight / totalSamples : 0.0;
     // A reconstructed checkerboard observation does not add to the age.
     float historyLength = foldCurrentSample ? min(totalSamples, (float)_MaxHistoryLength) : prevHistoryLength;
+    if (!foldCurrentSample && signalKind == PATH_SIGNAL_TRANSMISSION && currentWeight > 0.0)
+        historyLength = max(1.0, effectivePrevHistoryLength);
     if (signalKind == PATH_SIGNAL_REFLECTION)
     {
         historyAlpha = lerp(1.0, historyAlpha, saturate(historyFootprintCoverage));
@@ -1288,7 +1308,7 @@ bool ResolveSignalHistory(
 
 #if defined(LUCENT_ACCUMULATE_SPECULAR)
     if (signalKind == PATH_SIGNAL_REFLECTION && !skyHistory && currentGuide2.z >= 0.0 &&
-        IsSmoothReflectionHistory(currentGuide2.y) && motionPixels > REFLECTION_HISTORY_LIMIT_MOTION_PIXELS)
+        IsSmoothReflectionHistory(currentGuide2.y) && lightChange > 0.0)
     {
         float historyLuminance = ComputeLuminance(historySignal.rgb);
         float currentLuminance = ComputeLuminance(currentSignal.rgb);
@@ -1824,11 +1844,6 @@ static const float3 REFLECTION_PRE_PASS_KERNEL[8] =
     float3(-.35355339, -.35355339, .5)
 };
 
-float GetSpecularBlurRadiusCurve(float roughness)
-{
-    return (1.0 - exp2(-200.0 * roughness * roughness)) * sqrt(saturate(roughness));
-}
-
 float GetExponentialFalloffWeight(float x)
 {
     float scaled = -REFLECTION_PRE_PASS_EXPONENTIAL_WEIGHT_SCALE * abs(x);
@@ -1910,8 +1925,9 @@ void CSReflectionPrePass(uint3 id : SV_DispatchThreadID)
     float planeDistanceScale = rcp(REFLECTION_PRE_PASS_PLANE_DISTANCE_SENSITIVITY * max(frustumSize, 1e-6));
     float roughnessWeightScale = rcp(lerp(REFLECTION_PRE_PASS_ROUGHNESS_SENSITIVITY, 1.0, saturate(roughness * REFLECTION_PRE_PASS_ROUGHNESS_FRACTION * REFLECTION_PRE_PASS_FRACTION_SCALE)));
     float contactRelaxation = smoothstep(.5, 1.0, roughness);
+    float hitDistanceTolerance = lerp(REFLECTION_PRE_PASS_ACCUMULATION_SPEED, 1.0, roughness);
 
-    float rotationAngle = GetWeyl1D(.5, (uint)_FrameIndex) * 6.28318531;
+    float rotationAngle = GetWeyl1D(UintToFloat01(Hash2(pixel)), (uint)_FrameIndex) * 6.28318531;
     float2 rotation = float2(cos(rotationAngle), sin(rotationAngle));
 
     float4 sum = centerSignal;
@@ -1934,7 +1950,7 @@ void CSReflectionPrePass(uint3 id : SV_DispatchThreadID)
         float4 sampleReflectionGuide0 = _ReflectionGuide0.Load(int3(samplePixel, 0));
         float4 sampleReflectionGuide2 = _ReflectionGuide2.Load(int3(samplePixel, 0));
 
-        if (IsSkyGuide(sampleGuide0) || IsReflectionPrePassPixel(sampleReflectionGuide0, sampleReflectionGuide2) == false)
+        if (centerReflectionGuide2.z != sampleReflectionGuide2.z || IsSkyGuide(sampleGuide0) || IsReflectionPrePassPixel(sampleReflectionGuide0, sampleReflectionGuide2) == false)
         {
             continue;
         }
@@ -1956,7 +1972,7 @@ void CSReflectionPrePass(uint3 id : SV_DispatchThreadID)
         weight *= GetLinearFalloffWeight((sampleRoughness - roughness) * roughnessWeightScale);
         weight *= GetLinearFalloffWeight(planeDistance * planeDistanceScale);
         weight *= contactWeight;
-        weight *= GetExponentialFalloffWeight(relativeHitDistance / REFLECTION_PRE_PASS_ACCUMULATION_SPEED);
+        weight *= GetExponentialFalloffWeight(relativeHitDistance / hitDistanceTolerance);
 
         if (weight <= 0.0)
         {

@@ -2,7 +2,10 @@
 #pragma kernel CSAntiFirefly
 #pragma only_renderers d3d11 metal vulkan
 
+#include "../LucentPathReflectionFilter.hlsl"
+
 Texture2D<float4> _TaaCurrentColor;
+Texture2D<float4> _MCDirectLighting;
 Texture2D<float4> _TaaPrevColor;
 Texture2D<float4> _TaaReferenceColor;
 Texture2D<float4> _TaaReferenceGuide;
@@ -22,6 +25,7 @@ RWTexture2D<float4> _TaaHistoryOutput;
 RWTexture2D<float> _TaaDiagnosticsOutput;
 RWTexture2D<float2> _TaaClipRange;
 
+float _ReflectionPrePassRadius;
 int _SamplesPerPixel;
 int _DebugVisualizationMode;
 
@@ -256,7 +260,14 @@ float3 FilterTaaOutlier(int2 pixel, int2 size, float owner, float3 current, floa
     return support > 0.0 ? sum / support : current;
 }
 
-void ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, float centerOwner, out float3 history, out float historyAge, out float diagnostics, inout float3 current)
+static const float TaaCoverageAgeScale = 256.0;
+
+bool IsTaaCoverageHistory(float age)
+{
+    return age < 0.0 && age > -1.0;
+}
+
+void ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, float centerOwner, bool stationaryCoverage, out float3 history, out float historyAge, out float diagnostics, inout float3 current)
 {
     float2 jitter = _CameraJitterUv * float2(size);
     float4 support = 0.0;
@@ -266,6 +277,8 @@ void ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, float centerOwner
     diagnostics = 0.0;
     float4 historySupport = 0.0, historyRed = 0.0, historyGreen = 0.0, historyBlue = 0.0;
     float4 density = 0.0;
+    float4 directSupport = 0.0;
+    float3 directColor = 0.0;
     [loop]
     for (int dy = -4; dy <= 4; dy += 2)
     {
@@ -276,18 +289,26 @@ void ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, float centerOwner
             int2 tap = clamp(pixel + offset, 0, size - 1);
             float4 guide = _TaaMotionGuide.Load(int3(tap, 0));
             density += float4(owners == guide.z);
-            if (_HasValidHistory != 0 && _TaaCanReuseClipRange != 0 && _PointLightConfigurationChanged == 0)
+            if (!stationaryCoverage && _HasValidHistory != 0 && _TaaCanReuseClipRange != 0 && _PointLightConfigurationChanged == 0)
             {
-                int2 previousTap = tap - int2(round(guide.xy * float2(size)));
+                float2 motion = guide.xy * float2(size);
+                float2 nearestMotion = round(motion);
+                int2 previousTap = tap - int2(nearestMotion);
 
                 if (all(previousTap >= 0) && all(previousTap < size) &&
                     TaaHistoryMatches(_TaaPrevSurfaceGuide.Load(int3(previousTap, 0)), guide.z, _TaaExpectedPreviousDepth.Load(int3(tap, 0))))
                 {
                     float4 previousSample = _TaaPrevColor.Load(int3(previousTap, 0));
-                    if (previousSample.a > 0.0 || previousSample.a == -1.0)
+                    if (previousSample.a > 0.0 || previousSample.a == -1.0 || IsTaaCoverageHistory(previousSample.a))
                         continue;
                     float3 previous = previousSample.rgb;
                     float previousOwner = previousSample.a == 0.0 ? guide.z : -previousSample.a - 2.0;
+                    if (all(offset == 0) && previousOwner == centerOwner)
+                    {
+                        float2 overlap = 1.0 - abs(motion - nearestMotion);
+                        directSupport = float4(owners == previousOwner) * (overlap.x * overlap.y);
+                        directColor = previous;
+                    }
                     float4 w = float4(owners == previousOwner) *
                         (exp(-0.08 * dot(float2(offset), float2(offset))) / (0.55 + RgbToYCoCg(previous).x));
                     historySupport += w;
@@ -329,18 +350,20 @@ void ResolveTaaSubpixels(int2 pixel, int2 size, float4 owners, float centerOwner
         }
     }
 
+    historyRed = lerp(historyRed, directColor.r * historySupport, directSupport);
+    historyGreen = lerp(historyGreen, directColor.g * historySupport, directSupport);
+    historyBlue = lerp(historyBlue, directColor.b * historySupport, directSupport);
     float4 missing = float4(support == 0.0);
     support += missing * historySupport;
     red += missing * historyRed;
     green += missing * historyGreen;
     blue += missing * historyBlue;
 
-    float4 feedback = float4(historySupport > 0.0) * min(saturate(_TaaFeedback), 0.75);
+    float4 feedback = float4(historySupport > 0.0) * min(saturate(_TaaFeedback), lerp(0.75, 1.0, directSupport));
     float4 currY = (red + 2.0 * green + blue) * historySupport;
     float4 prevY = (historyRed + 2.0 * historyGreen + historyBlue) * support;
-    feedback *= saturate(3.0 - 1.5 * prevY / max(currY, 1e-8));
-    feedback = feedback / max(feedback + (1.0 - feedback) * (prevY + 0.5 * historySupport * support) /
-        max(currY + 0.5 * historySupport * support, 1e-8), 1e-8);
+    float4 relativeDelta = abs(prevY - currY) / max(max(prevY, currY) + 0.5 * historySupport * support, 1e-8);
+    feedback *= 1.0 - smoothstep(0.0, 0.5, relativeDelta);
     float4 prevScale = feedback * support / max(historySupport, 1e-8);
     red = red * (1.0 - feedback) + historyRed * prevScale;
     green = green * (1.0 - feedback) + historyGreen * prevScale;
@@ -409,12 +432,15 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
     if (native)
     {
         float4 owners = _TaaSubpixelOwners.Load(int3(pixel, 0));
+        bool stationaryCoverage = _TaaIsStationaryCamera != 0 && _TaaCanReuseClipRange != 0 && _DebugVisualizationMode == 0;
+        float4 previousCoverage = stationaryCoverage ? _TaaPrevColor.Load(int3(pixel, 0)) : 0.0;
+        bool hasCoverageHistory = IsTaaCoverageHistory(previousCoverage.a);
         bool edgeCoverage = owners.x >= -1.0;
         if (!edgeCoverage)
         {
             int2 step = int2(sign(-_CameraJitterUv));
             int2 adjacent = clamp(pixel + step, 0, size - 1);
-            edgeCoverage = _TaaSampledSurfaceGuide.Load(int3(adjacent.x, pixel.y, 0)).z != currentGuide.z ||
+            edgeCoverage = hasCoverageHistory || _TaaSampledSurfaceGuide.Load(int3(adjacent.x, pixel.y, 0)).z != currentGuide.z ||
                 _TaaSampledSurfaceGuide.Load(int3(pixel.x, adjacent.y, 0)).z != currentGuide.z ||
                 _TaaSampledSurfaceGuide.Load(int3(adjacent, 0)).z != currentGuide.z;
             owners = currentGuide.zzzz;
@@ -423,7 +449,18 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
         {
             float3 history;
             float historyAge, diagnostics;
-            ResolveTaaSubpixels(pixel, size, owners, currentGuide.z, history, historyAge, diagnostics, current.rgb);
+            ResolveTaaSubpixels(pixel, size, owners, currentGuide.z, stationaryCoverage, history, historyAge, diagnostics, current.rgb);
+            if (stationaryCoverage)
+            {
+                float4 previousGuide = _TaaPrevSurfaceGuide.Load(int3(pixel, 0));
+                float age = hasCoverageHistory && all(currentGuide.zw == previousGuide.zw)
+                    ? -previousCoverage.a * TaaCoverageAgeScale : 0.0;
+                float feedback = min(max(saturate(_TaaFeedback), 0.985), age / (age + 1.0));
+                current.rgb = lerp(current.rgb, previousCoverage.rgb, feedback);
+                history = current.rgb;
+                historyAge = -min(age + 1.0, 128.0) / TaaCoverageAgeScale;
+                diagnostics = round(feedback * 31.0);
+            }
             _TaaHistoryOutput[pixel] = float4(history, historyAge);
             _TaaClipRange[pixel] = RgbToYCoCg(history).xx;
             if (_TaaCollectDiagnostics != 0)
@@ -448,7 +485,8 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
     if (reflectionGuide2.z >= 0.0)
     {
         reflectionMotion = _ReflectionGuide1.Load(int3(pixel, 0)).xy;
-        float2 footprintOverlap = saturate(1.0 - abs((reflectionMotion - sampledGuide.xy) * float2(size)));
+        float radius = native ? ReflectionHistoryRadius(reflectionGuide2.y, _ReflectionPrePassRadius) : 1.0;
+        float2 footprintOverlap = saturate(1.0 - abs((reflectionMotion - sampledGuide.xy) * float2(size)) / radius);
         reflectionCompatibility = lerp(footprintOverlap.x * footprintOverlap.y, 1.0, saturate(reflectionGuide2.y));
     }
 
@@ -458,7 +496,17 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    float2 prevUv = outputUv - currentGuide.xy;
+    float2 reprojectionMotion = currentGuide.xy;
+    if (native && _DebugVisualizationMode == 0 && currentGuide.z >= 0.0 &&
+        reflectionGuide2.z == currentGuide.z && reflectionGuide2.y > REFLECTION_ID_ROUGHNESS &&
+        _TransmissionGuide1.Load(int3(pixel, 0)).z < 0.0 && _FrameEmissionSum.Load(int3(pixel, 0)).a == 0.0)
+    {
+        float surfaceY = RgbToYCoCg(_MCDirectLighting.SampleLevel(taa_linear_clamp_sampler, currentUv, 0.0).rgb).x;
+        float reflectedFraction = (centerColor.x - surfaceY) / max(centerColor.x, 1e-6);
+        float reflectionWeight = smoothstep(0.0, 0.5, reflectedFraction);
+        reprojectionMotion = lerp(currentGuide.xy, reflectionMotion, reflectionWeight);
+    }
+    float2 prevUv = outputUv - reprojectionMotion;
     float expectedDepth = useStableGuide ? _TaaExpectedPreviousDepth.Load(int3(pixel, 0)) : 0.0;
     float4 previous = 0.0;
     float confidence = 0.0;

@@ -4,6 +4,7 @@
 #pragma only_renderers d3d11 metal vulkan
 
 #include "../LucentPathPassShared.hlsl"
+#include "../LucentPathReflectionFilter.hlsl"
 
 #if defined(ATROUS_SIGNAL_REFLECTION)
     #define ATROUS_SIGNAL_KIND 1
@@ -66,7 +67,7 @@ float AtrousReflectionGuideWeight(
     float4 sampleGuide0,
     float4 sampleGuide2)
 {
-    if (IsSkyGuide(centerGuide0) || IsSkyGuide(sampleGuide0))
+    if (centerGuide2.z != sampleGuide2.z || IsSkyGuide(centerGuide0) || IsSkyGuide(sampleGuide0))
         return 0.0;
     if (!AtrousSamePathKind(centerGuide2.x, sampleGuide2.x, GUIDE_PATH_KIND_SPECULAR))
         return 0.0;
@@ -78,7 +79,8 @@ float AtrousReflectionGuideWeight(
     float depthDelta = abs(centerDepth - max(sampleGuide0.w, 1e-4)) / centerDepth;
     float directionAgreement = saturate(dot(SafeNormalize(centerGuide0.xyz), SafeNormalize(sampleGuide0.xyz)));
     float directionPower = lerp(_AtrousNormalPhi * 2.0, max(_AtrousNormalPhi * 0.25, 1.0), roughness);
-    float depthWeight = exp(-depthDelta * _AtrousDepthPhi * lerp(2.0, 0.5, roughness));
+    float lobe = GetSpecularBlurRadiusCurve(min(roughness, sampleRoughness));
+    float depthWeight = exp(-depthDelta * _AtrousDepthPhi * lerp(2.0, 0.5, lobe));
     float directionWeight = pow(directionAgreement, directionPower);
     float roughnessWeight = exp(-roughnessDelta * lerp(24.0, 4.0, roughness));
     return depthWeight * directionWeight * roughnessWeight;
@@ -329,7 +331,8 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
 
     float kernelCenter = AtrousKernelWeight(2);
     float kernelCenterWeight = kernelCenter * kernelCenter;
-    float centerWeight = _AtrousStepSize > 1 || repairViewportEdge ? kernelCenterWeight : 1.0;
+    bool roughReflection = ATROUS_SIGNAL_KIND == 1 && centerGuide2.y > REFLECTION_ID_ROUGHNESS;
+    float centerWeight = _AtrousStepSize > 1 || repairViewportEdge || roughReflection ? kernelCenterWeight : 1.0;
     float4 sum = centerColor * centerWeight;
     float weightSum = centerWeight;
     int step = max(_AtrousStepSize, 1);
@@ -381,6 +384,8 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
     }
 
     float4 filteredColor = sum / max(weightSum, 1e-5);
+    if (roughReflection && _AtrousStepSize == 1)
+        filteredColor.rgb = lerp(centerColor.rgb, filteredColor.rgb, rcp(max(centerMoments.z, 1.0)));
     filteredColor.a = centerColor.a;
     _AtrousOutput[pixel] = filteredColor;
 }

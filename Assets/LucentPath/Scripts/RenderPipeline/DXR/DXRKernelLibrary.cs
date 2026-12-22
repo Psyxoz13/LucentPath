@@ -585,7 +585,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeFloatParam(
                 compute,
                 IndirectClampHistoryScaleProperty,
-                1f / Mathf.Max(1, _pipelineResources.Asset.TemporalHistorySettings.MaxHistoryLength));
+                state.IndirectClampHistoryScale);
 
             cmd.SetComputeTextureParam(
                 compute,
@@ -919,6 +919,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeIntParam(compute, SamplesPerPixelProperty, state.FrameSettings.SamplesPerPixel);
             cmd.SetComputeIntParam(compute, DebugVisualizationModeProperty, (int)state.FrameSettings.DebugVisualization);
             cmd.SetComputeFloatParam(compute, TaaFeedbackProperty, feedback);
+            cmd.SetComputeFloatParam(compute, ReflectionPrePassRadiusProperty, Mathf.Max(0f, _pipelineResources.Asset.ATrousSettings.ReflectionPrePassRadius));
             cmd.SetComputeIntParam(compute, TaaCollectDiagnosticsProperty, Debug.isDebugBuild ? 1 : 0);
             cmd.SetComputeIntParam(compute, TaaIsStationaryCameraProperty, isStationaryCamera ? 1 : 0);
             cmd.SetComputeIntParam(compute, TaaCanReuseClipRangeProperty, canReuseClipRange ? 1 : 0);
@@ -926,6 +927,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, TaaPrevClipRangeProperty, (state.PrevTaaClipRange ?? state.PrevSurfaceFastHistory).nameID);
             cmd.SetComputeIntParam(compute, PointLightConfigurationChangedProperty, state.PointLightConfigurationChanged ? 1 : 0);
             cmd.SetComputeTextureParam(compute, kernel, TaaCurrentColorProperty, current.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, DirectLightingProperty, state.DirectLighting.nameID);
             cmd.SetComputeIntParam(compute, TaaHasSubpixelCoverageProperty, state.TaaSubpixelOwners != null ? 1 : 0);
             cmd.SetComputeTextureParam(compute, kernel, TaaSubpixelOwnersProperty, (state.TaaSubpixelOwners ?? state.SurfaceSignal.Guide1).nameID);
             cmd.SetComputeTextureParam(compute, kernel, TaaPrevColorProperty, state.PrevResult.nameID);

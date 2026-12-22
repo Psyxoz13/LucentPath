@@ -104,6 +104,7 @@ namespace LucentPath.Rendering
         public readonly DlssUpscaler DlssUpscaler = new();
         public int SampleCount;
         public int NextPathSampleIndex;
+        public float IndirectClampHistoryScale;
         public LucentCameraRenderSettings FrameSettings;
         public int Width;
         public int Height;

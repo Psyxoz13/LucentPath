@@ -9,7 +9,7 @@ namespace LucentPath.EditorUi.RendererSettings
             : base(
                 editor,
                 "Firefly Suppression",
-                "Hard luminance clamp on indirect (bounce >= 1) lighting contributions, per signal, applied before accumulation and denoising.")
+                "Hard luminance clamp on indirect (bounce >= 1) lighting contributions, per signal, applied before accumulation and denoising. Native without DLSS uses the first value of each LUT at every history age.")
         { }
 
         public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)
@@ -23,7 +23,7 @@ namespace LucentPath.EditorUi.RendererSettings
 
             AddMinFloatField(parent, "Surface Indirect Clamp Multiplier",
                 () => firefly.IndirectClampMultiplierSurface, value => firefly.IndirectClampMultiplierSurface = value, 0f,
-                "Base luminance ceiling for indirect (bounce >= 1) diffuse/surface-signal contributions, clamped per deposit before accumulation/denoising. Direct lighting (bounce 0) is never touched. 0 = off. Scaled per-pixel by the Surface History Trust LUT (if assigned).");
+                "Base luminance ceiling for indirect (bounce >= 1) diffuse/surface-signal contributions, clamped per deposit before accumulation/denoising. Direct lighting (bounce 0) is never touched. 0 = off. Scaled by the Surface History Trust LUT (if assigned).");
 
             AddMinFloatField(parent, "Reflection Indirect Clamp Multiplier",
                 () => firefly.IndirectClampMultiplierReflection, value => firefly.IndirectClampMultiplierReflection = value, 0f,
@@ -35,7 +35,7 @@ namespace LucentPath.EditorUi.RendererSettings
 
             AddObjectField<Texture2D>(parent, "Surface History Trust LUT",
                 () => firefly.IndirectClampHistoryLutSurface, value => firefly.IndirectClampHistoryLutSurface = value,
-                "Optional 1D lookup scaling the surface clamp ceiling by per-pixel history trust (this signal's accumulated history length / Max History Length, 0..1). X = trust, Y = multiplier. Empty = fixed clamp. Bake with Tools/LucentPath/Bake/Indirect Clamp History LUT.");
+                "Optional 1D lookup scaling the surface clamp ceiling. Native without DLSS uses zero trust. Other modes use accumulated history length / Max History Length. X = trust, Y = multiplier. Empty = fixed clamp. Bake with Tools/LucentPath/Bake/Indirect Clamp History LUT.");
 
             AddObjectField<Texture2D>(parent, "Reflection History Trust LUT",
                 () => firefly.IndirectClampHistoryLutReflection, value => firefly.IndirectClampHistoryLutReflection = value,

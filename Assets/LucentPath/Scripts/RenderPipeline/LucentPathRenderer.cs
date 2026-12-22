@@ -174,6 +174,9 @@ namespace LucentPath.Rendering
                 LucentPathFrameGeneration.IsActive(_resources.Asset.StreamlineSettings);
             var previousSettings = state.FrameSettings;
             state.FrameSettings = settings;
+            state.IndirectClampHistoryScale = !dlssPlan.IsIntegration && denoiserMode == NativeDenoiserMode.Native
+                ? 0f
+                : 1f / Mathf.Max(1, _resources.Asset.TemporalHistorySettings.MaxHistoryLength);
 
             _cameraResources.EnsureTextures(
                 state,

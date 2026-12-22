@@ -16,7 +16,14 @@
 
 #include "../LucentPathWaveAppend.hlsl"
 
-static const float CHECKERBOARD_REFLECTION_ID_ROUGHNESS = 0.1;
+#include "../LucentPathReflectionFilter.hlsl"
+
+static const float REFLECTION_HISTORY_MAX_SPECULAR_ALPHA = 1e-3;
+
+bool IsSmoothReflectionHistory(float roughness)
+{
+    return roughness * roughness <= REFLECTION_HISTORY_MAX_SPECULAR_ALPHA;
+}
 
 bool ShouldCompactSecondary(float reflectionId, float transmissionId)
 {
@@ -29,13 +36,9 @@ bool ShouldCompactSecondary(float reflectionId, float transmissionId)
 Texture2D<uint2> _ReflectionLightSupport;
 Texture2D<uint2> _PrevReflectionLightSupport;
 int _PointLightConfigurationChanged;
-static const float REFLECTION_HISTORY_LIMIT_MOTION_PIXELS = 0.5;
-static const float REFLECTION_HISTORY_MAX_SPECULAR_ALPHA = 1e-3;
 
-bool IsSmoothReflectionHistory(float roughness)
-{
-    return roughness * roughness <= REFLECTION_HISTORY_MAX_SPECULAR_ALPHA;
-}
+static const float REFLECTION_MIN_HISTORY_RADIUS = 2.0;
+static const float SURFACE_HISTORY_MIN_COVERAGE = 1.0 - 1e-4;
 
 #include "../LucentPathPass_AccumulateFrame.hlsl"
 #endif
@@ -428,7 +431,8 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
     float4 centerGuide1 = _Guide1.Load(int3(pixel, 0));
     int3 centerAddress = int3(pixel, 0);
     bool centerReflectionSky = IsSkyGuide(_ReflectionGuide0.Load(centerAddress));
-    bool matchReflectedIdentity = _ReflectionGuide2.Load(centerAddress).y <= CHECKERBOARD_REFLECTION_ID_ROUGHNESS;
+    float centerRoughness = _ReflectionGuide2.Load(centerAddress).y;
+    bool matchReflectedIdentity = centerRoughness <= REFLECTION_ID_ROUGHNESS;
     float2 reflectedIdentity = matchReflectedIdentity ? _ReflectionGuide1.Load(centerAddress).zw : 0.0;
 
     float4 surfaceSum = 0.0;
@@ -489,6 +493,7 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
                 }
                 int3 sampleAddress = int3(samplePixel, 0);
                 if (IsSkyGuide(_ReflectionGuide0.Load(sampleAddress)) == centerReflectionSky &&
+                    IsSmoothReflectionHistory(centerRoughness) == IsSmoothReflectionHistory(_ReflectionGuide2.Load(sampleAddress).y) &&
                     (!matchReflectedIdentity || all(_ReflectionGuide1.Load(sampleAddress).zw == reflectedIdentity)))
                 {
                     reflectionSum += _FrameReflectionSignalSum[samplePixel] * weight;
