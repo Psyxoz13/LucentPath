@@ -15,7 +15,7 @@ Material:
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
-  m_DoubleSidedGI: 0
+  m_DoubleSidedGI: 1
   m_CustomRenderQueue: -1
   stringTagMap: {}
   disabledShaderPasses:
@@ -58,7 +58,7 @@ Material:
     - _OpenPbrSpecularRoughness: 0.5
     - _OpenPbrSpecularIOR: 1.5
     - _OpenPbrSpecularRoughnessAnisotropy: 0
-    - _OpenPbrTransmissionWeight: 0.18
+    - _OpenPbrTransmissionWeight: 0
     - _OpenPbrSubsurfaceWeight: 0.82
     - _OpenPbrSubsurfaceRadiusScale: 0.35
     - _OpenPbrSubsurfaceScatterAnisotropy: 0.18

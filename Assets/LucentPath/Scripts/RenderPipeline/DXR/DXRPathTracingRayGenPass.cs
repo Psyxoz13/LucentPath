@@ -775,11 +775,22 @@ namespace LucentPath.Rendering
 
         private void DispatchShadeBuckets(CommandBuffer cmd, CameraState state, bool compactActive, int shadeGroupsX, int shadeGroupsY)
         {
+            if (_resources.Asset.PathTracingSettings.IsAlphaTestedShadowTracing)
+            {
+                var shader = _resources.PathTracingRayGenShader;
+                cmd.SetRayTracingIntParam(shader, UseCompactPathsProperty, compactActive ? 1 : 0);
+                if (compactActive)
+                    cmd.DispatchRays(shader, "RayGenCoverageLighting", state.DispatchArgsBuffer, 0);
+                else
+                    cmd.DispatchRays(shader, "RayGenCoverageLighting", (uint)state.Width, (uint)state.Height, 1);
+            }
+
             if (compactActive == false)
             {
                 cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
                 cmd.SetComputeIntParam(_resources.ShadeNee.Compute, UseCompactPathsProperty, 0);
-                DXRKernelLibrary.DispatchCompute(cmd, _resources.ShadeNee, shadeGroupsX, shadeGroupsY);
+                if (!_resources.Asset.PathTracingSettings.IsAlphaTestedShadowTracing)
+                    DXRKernelLibrary.DispatchCompute(cmd, _resources.ShadeNee, shadeGroupsX, shadeGroupsY);
                 DXRKernelLibrary.DispatchCompute(cmd, _resources.ShadeAdvance, shadeGroupsX, shadeGroupsY);
 
                 return;
@@ -811,7 +822,8 @@ namespace LucentPath.Rendering
                 ActivePathIndicesProperty,
                 pathIndices);
 
-            cmd.DispatchCompute(_resources.ShadeNee.Compute, _resources.ShadeNee.Kernel, state.DispatchArgsBuffer, argsOffset);
+            if (!_resources.Asset.PathTracingSettings.IsAlphaTestedShadowTracing)
+                cmd.DispatchCompute(_resources.ShadeNee.Compute, _resources.ShadeNee.Kernel, state.DispatchArgsBuffer, argsOffset);
             cmd.DispatchCompute(_resources.ShadeAdvance.Compute, _resources.ShadeAdvance.Kernel, state.DispatchArgsBuffer, argsOffset);
         }
     }

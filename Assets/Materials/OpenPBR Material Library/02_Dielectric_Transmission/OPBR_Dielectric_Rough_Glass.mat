@@ -58,7 +58,7 @@ Material:
     - _OpenPbrSpecularRoughness: 0.42
     - _OpenPbrSpecularIOR: 1.52
     - _OpenPbrSpecularRoughnessAnisotropy: 0
-    - _OpenPbrTransmissionWeight: 0.96
+    - _OpenPbrTransmissionWeight: 1
     - _OpenPbrSubsurfaceWeight: 0
     - _OpenPbrSubsurfaceRadiusScale: 1
     - _OpenPbrSubsurfaceScatterAnisotropy: 0

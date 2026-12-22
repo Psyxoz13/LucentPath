@@ -96,6 +96,7 @@ struct BSDF
     BxDF bxdf0;
     BxDF bxdf1;
     BxDF bxdf2;
+    float4 extraDiffuseTransmission;
     BxDF coat;
     BxDF sheen;
     uint bxdfCount;
@@ -716,9 +717,9 @@ BxDF MakeDielectricBxDF(SurfaceData surface)
     bxdf.alphaY = alphaY;
     bxdf.transmissionWeight = surface.transmissionWeight;
     bool openPbrModel = IsOpenPbrMaterialModel(surface.materialModel);
-    bxdf.scale = openPbrModel ? max(surface.specularColor, 0.0) * saturate(1.0 - surface.baseMetalness) * max(surface.specularWeight, 0.0) : max(surface.specularColor, 0.0);
-    bxdf.slotA = 1.0;
-    bxdf.slotB = max(surface.transmissionColor, 0.0);
+    bxdf.scale = openPbrModel ? max(surface.specularColor, 0.0) * saturate(1.0 - surface.baseMetalness) : max(surface.specularColor, 0.0);
+    bxdf.slotA = openPbrModel ? saturate(1.0 - surface.baseMetalness).xxx : 1.0.xxx;
+    bxdf.slotB = openPbrModel && surface.transmissionDepth > 0.0 ? 1.0.xxx : max(surface.transmissionColor, 0.0);
     bxdf.thinFilmWeight = surface.thinFilmWeight;
     bxdf.thinFilmThickness = surface.thinFilmThickness;
     bxdf.thinFilmIor = surface.thinFilmIor;
@@ -733,7 +734,7 @@ BxDF MakeStandardDielectricReflectionBxDF(SurfaceData surface)
     bxdf.flags = BXDF_FLAG_REFLECTION | (SurfaceSpecularEffectivelySmooth(surface) ? BXDF_FLAG_SPECULAR : BXDF_FLAG_GLOSSY);
     bxdf.transmissionWeight = 0.0;
     bxdf.scale = IsOpenPbrMaterialModel(surface.materialModel)
-        ? max(surface.specularColor, 0.0) * saturate(1.0 - surface.baseMetalness) * max(surface.specularWeight, 0.0)
+        ? max(surface.specularColor, 0.0) * saturate(1.0 - surface.baseMetalness)
         : dielectricWeight.xxx;
 
     float eta = ResolveMaterialIor(surface.eta);
@@ -762,9 +763,9 @@ BxDF MakeThinDielectricBxDF(SurfaceData surface)
     bxdf.alphaY = alphaY;
     bxdf.transmissionWeight = surface.transmissionWeight;
     bxdf.scale = IsOpenPbrMaterialModel(surface.materialModel)
-        ? max(surface.specularColor, 0.0) * saturate(1.0 - surface.baseMetalness) * max(surface.specularWeight, 0.0)
+        ? max(surface.specularColor, 0.0) * saturate(1.0 - surface.baseMetalness)
         : max(surface.specularColor, 0.0);
-    bxdf.slotA = 1.0;
+    bxdf.slotA = IsOpenPbrMaterialModel(surface.materialModel) ? saturate(1.0 - surface.baseMetalness).xxx : 1.0.xxx;
     bxdf.slotB = max(surface.transmissionColor, 0.0);
     bxdf.thinFilmWeight = surface.thinFilmWeight;
     bxdf.thinFilmThickness = surface.thinFilmThickness;
@@ -828,15 +829,14 @@ float3 ComputePrimaryReflectionWeight(SurfaceData surface, float3 woWorld)
 {
     float cosTheta = saturate(abs(dot(SafeNormalize(woWorld, surface.normal), SafeNormalize(surface.normal, float3(0.0, 1.0, 0.0)))));
     float3 baseWeight = 0.0.xxx;
-    float dielectricSpecularWeight = IsOpenPbrMaterialModel(surface.materialModel) ? max(surface.specularWeight, 0.0) : 1.0;
     if (IsThinDielectricSurface(surface))
     {
         float fresnel = FresnelDielectric(cosTheta, 1.0, ResolveSurfaceSpecularIor(surface));
-        baseWeight = max(surface.specularColor, 0.0) * ThinDielectricReflectance(fresnel) * dielectricSpecularWeight;
+        baseWeight = max(surface.specularColor, 0.0) * ThinDielectricReflectance(fresnel);
     }
     else if (IsThickDielectricSurface(surface))
     {
-        baseWeight = max(surface.specularColor, 0.0) * FresnelDielectric(cosTheta, 1.0, ResolveSurfaceSpecularIor(surface)) * dielectricSpecularWeight;
+        baseWeight = max(surface.specularColor, 0.0) * FresnelDielectric(cosTheta, 1.0, ResolveSurfaceSpecularIor(surface));
     }
     else if (surface.conductorWeight > 1e-4)
     {
@@ -860,7 +860,7 @@ float3 ComputePrimaryReflectionWeight(SurfaceData surface, float3 woWorld)
             ? saturate(1.0 - surface.baseMetalness) * saturate(1.0 - surface.transmissionWeight)
             : saturate(surface.diffuseWeight);
         float fresnel = FresnelDielectric(cosTheta, 1.0, ResolveSurfaceSpecularIor(surface));
-        baseWeight = opaqueDielectricWeight * max(surface.specularColor, 0.0) * fresnel * dielectricSpecularWeight;
+        baseWeight = opaqueDielectricWeight * max(surface.specularColor, 0.0) * fresnel;
     }
 
     if (surface.coatWeight > 1e-4)
@@ -927,8 +927,10 @@ void BSDFAddComponent(inout BSDF bsdf, BxDF bxdf)
         bsdf.bxdf1 = bxdf;
     else if (bsdf.bxdfCount == 2u)
         bsdf.bxdf2 = bxdf;
+    else
+        bsdf.extraDiffuseTransmission = float4(bxdf.scale, bxdf.alphaX);
 
-    bsdf.bxdfCount = min(bsdf.bxdfCount + 1u, 3u);
+    bsdf.bxdfCount = min(bsdf.bxdfCount + 1u, 4u);
 }
 
 BxDF BSDFGetComponent(BSDF bsdf, uint index)
@@ -939,7 +941,10 @@ BxDF BSDFGetComponent(BSDF bsdf, uint index)
     if (index == 1u)
         return bsdf.bxdf1;
 
-    return bsdf.bxdf2;
+    if (index == 2u)
+        return bsdf.bxdf2;
+
+    return MakeDiffuseTransmissionBxDF(bsdf.extraDiffuseTransmission.rgb, bsdf.extraDiffuseTransmission.w);
 }
 
 uint BSDFSelectableComponentCount(BSDF bsdf)
@@ -973,6 +978,7 @@ BSDF BuildBSDF(SurfaceData surface)
     bsdf.bxdf0 = MakeEmptyBxDF();
     bsdf.bxdf1 = MakeEmptyBxDF();
     bsdf.bxdf2 = MakeEmptyBxDF();
+    bsdf.extraDiffuseTransmission = 0.0;
     bsdf.coat = MakeEmptyBxDF();
     bsdf.sheen = MakeEmptyBxDF();
     bsdf.bxdfCount = 0u;
@@ -1031,9 +1037,7 @@ struct ShadingFrame
 
 struct LobeSet
 {
-    uint baseCandidate0;
-    uint baseCandidate1;
-    uint baseCandidate2;
+    uint baseCandidates;
     uint baseCount;
     uint hasCoat;
     uint hasSheen;
@@ -1153,9 +1157,7 @@ bool BaseCandidatePresent(SurfaceData surface, uint candidateId)
 LobeSet ComputeLobeSet(SurfaceData surface)
 {
     LobeSet set;
-    set.baseCandidate0 = 0u;
-    set.baseCandidate1 = 0u;
-    set.baseCandidate2 = 0u;
+    set.baseCandidates = 0u;
     set.baseCount = 0u;
     set.hasCoat = 0u;
     set.hasSheen = 0u;
@@ -1169,19 +1171,9 @@ LobeSet ComputeLobeSet(SurfaceData surface)
     [unroll]
     for (uint c = 0u; c < candidateCount; c++)
     {
-        if (set.baseCount >= 3u)
-            break;
-
-        if (!BaseCandidatePresent(surface, c))
-            continue;
-
-        if (set.baseCount == 0u)
-            set.baseCandidate0 = c;
-        else if (set.baseCount == 1u)
-            set.baseCandidate1 = c;
-        else
-            set.baseCandidate2 = c;
-        set.baseCount += 1u;
+        bool present = BaseCandidatePresent(surface, c) && set.baseCount < 4u;
+        set.baseCandidates |= (present ? c : 0u) << (set.baseCount * 4u);
+        set.baseCount += present ? 1u : 0u;
     }
 
 #if defined(LUCENT_SHADE_SIMPLE)
@@ -1209,7 +1201,7 @@ BxDF BuildPresentLobe(SurfaceData surface, LobeSet set, uint index)
 {
     if (index < set.baseCount)
     {
-        uint candidateId = (index == 0u) ? set.baseCandidate0 : ((index == 1u) ? set.baseCandidate1 : set.baseCandidate2);
+        uint candidateId = (set.baseCandidates >> (index * 4u)) & 15u;
         return BuildBaseCandidate(surface, candidateId);
     }
 
@@ -1237,16 +1229,13 @@ bool BSDFHasReflectionSignal(BSDF bsdf)
 
 bool SurfaceHasReflectionSignal(SurfaceData surface)
 {
-    LobeSet set = ComputeLobeSet(surface);
-    uint count = SelectableLobeCount(set);
-    for (uint i = 0u; i < 6u; i++)
-    {
-        if (i >= count)
-            break;
-        if (BxDFMatchesSignal(BuildPresentLobe(surface, set, i), PATH_SIGNAL_REFLECTION, true))
-            return true;
-    }
-    return false;
+#if defined(LUCENT_SHADE_SIMPLE)
+    return BaseCandidatePresent(surface, 1u);
+#else
+    return BaseCandidatePresent(surface, 1u) || BaseCandidatePresent(surface, 2u) ||
+        IsThickDielectricSurface(surface) || IsThinDielectricSurface(surface) ||
+        surface.coatWeight > 1e-4 || surface.sheenWeight > 1e-4;
+#endif
 }
 
 bool BSDFHasTransmissionSignal(BSDF bsdf)
@@ -1262,15 +1251,15 @@ bool BSDFHasTransmissionSignal(BSDF bsdf)
 
 bool SurfaceHasTransmissionSignal(SurfaceData surface)
 {
-    LobeSet set = ComputeLobeSet(surface);
-    for (uint i = 0u; i < 3u; i++)
-    {
-        if (i >= set.baseCount)
-            break;
-        if (BxDFMatchesSignal(BuildPresentLobe(surface, set, i), PATH_SIGNAL_TRANSMISSION, false))
-            return true;
-    }
+#if defined(LUCENT_SHADE_SIMPLE)
     return false;
+#else
+    if (IsThickDielectricSurface(surface))
+        return BxDFHasTransmissionSignal(MakeDielectricBxDF(surface));
+    if (IsThinDielectricSurface(surface))
+        return BxDFHasTransmissionSignal(MakeThinDielectricBxDF(surface));
+    return false;
+#endif
 }
 
 bool SurfaceHasDeltaTransmission(SurfaceData surface)
@@ -1342,7 +1331,9 @@ void GetLocalDielectricEta(uint surfaceFrontFace, float eta, out float etaI, out
 float3 ComputeVolumeAttenuationFromTint(float3 tint, float distanceInVolume, float transmissionDepth)
 {
     float3 safeTint = max(saturate(tint), float3(1e-3, 1e-3, 1e-3));
-    float depth = transmissionDepth > 0.0 ? transmissionDepth : 1.0;
+    if (transmissionDepth <= 0.0)
+        return 1.0.xxx;
+    float depth = transmissionDepth;
     float3 sigmaA = -log(safeTint) / max(depth, 1e-6);
     return exp(-sigmaA * max(distanceInVolume, 0.0));
 }

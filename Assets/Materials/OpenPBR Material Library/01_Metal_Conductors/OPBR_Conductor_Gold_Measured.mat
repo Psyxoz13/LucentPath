@@ -85,12 +85,12 @@ Material:
     - _OpenPbrTransmissionDepth: 1
     - _OpenPbrTransmissionWeight: 0
     m_Colors:
-    - _BaseColor: {r: 0.929, g: 0.788, b: 0.374, a: 1}
+    - _BaseColor: {r: 1, g: 0.893185, b: 0.590251, a: 1}
     - _EmissionColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrCoatColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrEmissionColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrFuzzColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OpenPbrSpecularColor: {r: 0.987, g: 1.013, b: 0.997, a: 1}
+    - _OpenPbrSpecularColor: {r: 0.986696, g: 1, b: 0.997877, a: 1}
     - _OpenPbrSubsurfaceColor: {r: 0.8, g: 0.8, b: 0.8, a: 1}
     - _OpenPbrSubsurfaceRadius: {r: 1, g: 0.5, b: 0.25, a: 1}
     - _OpenPbrTransmissionColor: {r: 1, g: 1, b: 1, a: 1}

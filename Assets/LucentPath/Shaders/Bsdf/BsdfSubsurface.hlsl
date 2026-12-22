@@ -12,7 +12,6 @@ struct SubsurfaceMedium
 };
 
 #define SSS_THIN_OBJECT_MFP_MULTIPLIER 4.0
-#define SSS_MAX_BRANCH_COMPENSATION 4.0
 
 float ChiangAlbedoFromColor(float color)
 {

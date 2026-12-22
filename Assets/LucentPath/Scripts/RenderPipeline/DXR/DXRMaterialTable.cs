@@ -13,17 +13,22 @@ namespace LucentPath.Rendering
         private RenderTexture _materialMapAtlas;
         private RenderTexture _emissionAtlas;
         private GpuMaterialRow[] _rows;
+        private readonly List<(Texture, uint)> _baseSources = new();
+        private readonly List<(Texture, uint)> _materialSources = new();
+        private readonly List<(Texture, uint)> _emissionSources = new();
 
         private bool _isDirty;
         public int Revision { get; private set; }
 
         private const int AtlasMaxSize = 4096;
+        private static readonly int _atlasLogSizes = Shader.PropertyToID("_LucentAtlasLogSizes");
         private const int AtlasMinSize = 4;
         private const uint RowFlagOpenPbr = 1u;
         private const uint RowFlagExplicitConductor = 2u;
         private const uint RowFlagThinWalled = 4u;
         private const uint RowFlagRoughnessFloor = 8u;
         private const uint RowFlagComplex = 16u;
+        private const uint RowFlagSubsurfaceUseBaseMap = 32u;
 
         private static readonly int _lucentMaterialIndexProperty = Shader.PropertyToID("_LucentMaterialIndex");
         private static readonly int _lucentMaterialTableProperty = Shader.PropertyToID("_LucentMaterialTable");
@@ -34,6 +39,7 @@ namespace LucentPath.Rendering
 
         private static readonly int _baseMapProperty = Shader.PropertyToID("_BaseMap");
         private static readonly int _emissionMapProperty = Shader.PropertyToID("_EmissionMap");
+        private static readonly int _subsurfaceMapProperty = Shader.PropertyToID("_OpenPbrSubsurfaceMap");
         private static readonly int _metallicRoughnessMapProperty = Shader.PropertyToID("_MetallicRoughnessMap");
 
         public void Update(RayTracingInstanceMaterialCRC[] materialsCrc)
@@ -87,6 +93,9 @@ namespace LucentPath.Rendering
             ReleaseAtlas(ref _baseAtlas);
             ReleaseAtlas(ref _materialMapAtlas);
             ReleaseAtlas(ref _emissionAtlas);
+            _baseSources.Clear();
+            _materialSources.Clear();
+            _emissionSources.Clear();
             _materialCrcs.Clear();
             _materials.Clear();
         }
@@ -117,6 +126,8 @@ namespace LucentPath.Rendering
                     ResolveLayer(material, _baseMapProperty, baseTextures, baseLayers),
                     ResolveLayer(material, _metallicRoughnessMapProperty, materialMapTextures, materialMapLayers),
                     ResolveLayer(material, _emissionMapProperty, emissionTextures, emissionLayers));
+                if (_rows[i].SubsurfaceColorWeight.w > 0f)
+                    _rows[i].LayerSubsurface = ResolveLayer(material, _subsurfaceMapProperty, baseTextures, baseLayers);
             }
 
             if (_materials.Count == 0)
@@ -136,9 +147,9 @@ namespace LucentPath.Rendering
 
             _tableBuffer.SetData(_rows, 0, 0, count);
 
-            BuildAtlas(ref _baseAtlas, baseTextures, true);
-            BuildAtlas(ref _materialMapAtlas, materialMapTextures, false);
-            BuildAtlas(ref _emissionAtlas, emissionTextures, true);
+            BuildAtlas(ref _baseAtlas, baseTextures, true, _baseSources);
+            BuildAtlas(ref _materialMapAtlas, materialMapTextures, false, _materialSources);
+            BuildAtlas(ref _emissionAtlas, emissionTextures, true, _emissionSources);
 
             _isDirty = false;
         }
@@ -175,6 +186,16 @@ namespace LucentPath.Rendering
             return material.HasProperty(name) ? material.GetFloat(name) : fallback;
         }
 
+        private static Vector4 GetTextureTransform(Material material, string name)
+        {
+            if (!material.HasProperty(name))
+                return new Vector4(1f, 1f, 0f, 0f);
+
+            var scale = material.GetTextureScale(name);
+            var offset = material.GetTextureOffset(name);
+            return new Vector4(scale.x, scale.y, offset.x, offset.y);
+        }
+
         private static Vector4 GetVector(Material material, string name, Vector4 fallback)
         {
             return material.HasProperty(name) ? material.GetVector(name) : fallback;
@@ -191,8 +212,10 @@ namespace LucentPath.Rendering
             var openPbr = material.HasProperty("_OpenPbrBaseWeight");
 
             row.BaseColorFactor = GetColor(material, "_BaseColor", Color.white);
-            row.BaseMapST = GetVector(material, "_BaseMap_ST", new Vector4(1f, 1f, 0f, 0f));
-            row.EmissionMapST = GetVector(material, "_EmissionMap_ST", new Vector4(1f, 1f, 0f, 0f));
+            row.BaseMapST = GetTextureTransform(material, "_BaseMap");
+            row.EmissionMapST = GetTextureTransform(material, "_EmissionMap");
+            row.BaseLogScale = .5f * Mathf.Log(Mathf.Max(Mathf.Abs(row.BaseMapST.x * row.BaseMapST.y), 1e-12f), 2f);
+            row.EmissionLogScale = .5f * Mathf.Log(Mathf.Max(Mathf.Abs(row.EmissionMapST.x * row.EmissionMapST.y), 1e-12f), 2f);
             row.LayerBase = baseLayer;
             row.LayerMaterialMap = materialMapLayer;
             row.LayerEmission = emissionLayer;
@@ -210,6 +233,11 @@ namespace LucentPath.Rendering
                 model = 5u;
 
                 flags |= RowFlagOpenPbr;
+
+                if (GetFloat(material, "_OpenPbrSubsurfaceUseBaseMap", 0f) > .5f)
+                {
+                    flags |= RowFlagSubsurfaceUseBaseMap;
+                }
 
                 if (GetFloat(material, "_OpenPbrGeometryThinWalled", 0f) > .5f)
                 {
@@ -461,13 +489,16 @@ namespace LucentPath.Rendering
             return row;
         }
 
-        private static void BuildAtlas(ref RenderTexture atlas, List<Texture> textures, bool srgb)
+        private static void BuildAtlas(ref RenderTexture atlas, List<Texture> textures, bool srgb, List<(Texture, uint)> sources)
         {
+            bool changed = sources.Count != textures.Count;
             var size = AtlasMinSize;
 
             for (var j = 0; j < textures.Count; j++)
             {
                 var texture = textures[j];
+                if (!changed && (sources[j].Item1 != texture || sources[j].Item2 != texture.updateCount))
+                    changed = true;
 
                 size = Mathf.Max(size, Mathf.Max(texture.width, texture.height));
             }
@@ -484,36 +515,45 @@ namespace LucentPath.Rendering
                 atlas = null;
             }
 
+            if (!changed && atlas != null && atlas.IsCreated())
+                return;
+
             if (atlas == null)
             {
-                var descriptor = new RenderTextureDescriptor(size, size, RenderTextureFormat.ARGB32, 0)
+                var format = !srgb && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RG16)
+                    ? RenderTextureFormat.RG16 : RenderTextureFormat.ARGB32;
+                var descriptor = new RenderTextureDescriptor(size, size, format, 0)
                 {
                     dimension = TextureDimension.Tex2DArray,
                     volumeDepth = depth,
                     sRGB = srgb,
-                    useMipMap = false,
+                    useMipMap = true,
                     autoGenerateMips = false
                 };
 
                 atlas = new RenderTexture(descriptor)
                 {
                     wrapMode = TextureWrapMode.Repeat,
-                    filterMode = FilterMode.Bilinear,
+                    filterMode = FilterMode.Trilinear,
                     hideFlags = HideFlags.HideAndDontSave
                 };
-
-                atlas.Create();
             }
 
+            if (!atlas.IsCreated())
+                atlas.Create();
+
+            sources.Clear();
             var cmd = CommandBufferPool.Get("LucentPath Material Atlas");
 
             cmd.Blit(Texture2D.whiteTexture, atlas, Vector2.one, Vector2.zero, 0, 0);
 
             for (var i = 0; i < textures.Count; i++)
             {
+                sources.Add((textures[i], textures[i].updateCount));
                 cmd.Blit(textures[i], atlas, Vector2.one, Vector2.zero, 0, i + 1);
             }
 
+            cmd.GenerateMips(atlas);
             Graphics.ExecuteCommandBuffer(cmd);
             CommandBufferPool.Release(cmd);
         }
@@ -525,6 +565,10 @@ namespace LucentPath.Rendering
                 Rebuild();
             }
 
+            Shader.SetGlobalVector(_atlasLogSizes, new Vector4(
+                Mathf.Log(_baseAtlas.width, 2f),
+                Mathf.Log(_materialMapAtlas.width, 2f),
+                Mathf.Log(_emissionAtlas.width, 2f), 0f));
             Shader.SetGlobalBuffer(_lucentMaterialTableProperty, _tableBuffer);
             Shader.SetGlobalInt(_lucentMaterialTableCountProperty, Mathf.Max(_materials.Count, 1));
 

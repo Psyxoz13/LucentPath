@@ -73,7 +73,7 @@ Material:
     m_Floats:
     - _AlphaClip: 0
     - _BumpScale: 1
-    - _Cull: 2
+    - _Cull: 0
     - _Cutoff: 0.5
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
@@ -98,18 +98,18 @@ Material:
     - _OpenPbrFuzzWeight: 0
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 1
-    - _OpenPbrSpecularIOR: 1.5
+    - _OpenPbrSpecularIOR: 1.46
     - _OpenPbrSpecularRoughness: 0.8
     - _OpenPbrSpecularRoughnessAnisotropy: 0
-    - _OpenPbrSpecularWeight: 1
+    - _OpenPbrSpecularWeight: 0.46
     - _OpenPbrSubsurfaceRadiusScale: 1
-    - _OpenPbrSubsurfaceScatterAnisotropy: 0
-    - _OpenPbrSubsurfaceWeight: 0.782
+    - _OpenPbrSubsurfaceScatterAnisotropy: -0.08
+    - _OpenPbrSubsurfaceWeight: 0.57
     - _OpenPbrThinFilmIOR: 1.4
     - _OpenPbrThinFilmThickness: 0.5
     - _OpenPbrThinFilmWeight: 0
     - _OpenPbrTransmissionDepth: 1
-    - _OpenPbrTransmissionWeight: 0.1
+    - _OpenPbrTransmissionWeight: 0
     - _Parallax: 0.02
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1

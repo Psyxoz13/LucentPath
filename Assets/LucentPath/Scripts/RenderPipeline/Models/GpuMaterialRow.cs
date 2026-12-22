@@ -29,9 +29,9 @@ namespace LucentPath.Rendering
         public uint LayerEmission;
         public uint RowFlags;
         public uint MaterialModel;
-        public uint Reserved0;
-        public uint Reserved1;
-        public uint Reserved2;
+        public float BaseLogScale;
+        public float EmissionLogScale;
+        public uint LayerSubsurface;
     }
 #pragma warning restore 0649
 }

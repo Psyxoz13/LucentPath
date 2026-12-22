@@ -131,7 +131,59 @@ bool SampleGuidedSurfaceInteraction(
 
 #include "Lighting/PathReuseSpatial.hlsl"
 
-void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit surfaceHit)
+float SubsurfaceBranchProbability(float weight)
+{
+    return min(weight, 0.75);
+}
+
+RandomWalkResult SampleSubsurfaceExit(SurfaceData surface, uint instanceId, PathSampler pathSample, uint depth, inout uint2 probe)
+{
+    SubsurfaceMedium medium = BuildSubsurfaceMedium(surface.subsurfaceColor, surface.subsurfaceRadius, surface.subsurfaceScale, surface.subsurfaceAnisotropy);
+    float3 inwardNormal = SafeNormalize(-surface.geomNormal, float3(0.0, -1.0, 0.0));
+    float3 entryDirection = SampleCosineHemisphere(inwardNormal, GetBounceSssDirectionSample(pathSample, depth));
+    float3 entryPosition = surface.position + inwardNormal * max(_SurfaceBias, EPSILON);
+    uint sssSeed = pathSample.pixelSeed ^ pathSample.sampleIndex ^ (depth * 0x68E31DA4u) ^ 0x7F6F2A8Du;
+
+    RandomWalkResult walk;
+    bool usedThinBtdf = ExecuteThinSubsurfaceBtdf(
+        medium,
+        entryPosition,
+        entryDirection,
+        instanceId,
+        max(_BounceMaxDistance, EPSILON),
+        GetBounceVolumePhaseSample(pathSample, depth),
+        probe,
+        walk);
+    if (!usedThinBtdf)
+    {
+        probe = asfloat(probe.x) < 0.0 ? uint2(0u, 0u) : probe;
+        float3 sssEffectiveRadius = max(surface.subsurfaceRadius * surface.subsurfaceScale, float3(1e-6, 1e-6, 1e-6));
+        walk = ExecuteDiffusionSss(surface.subsurfaceColor, sssEffectiveRadius, surface.position, surface.geomNormal, instanceId, sssSeed, probe);
+    }
+
+    return walk;
+}
+
+#if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+GpuStoredHit PackShadingHit(GpuSurfaceHit hit, SurfaceData surface, uint2 pixel, uint depth)
+{
+    GpuStoredHit stored = PackStoredHit(hit);
+    if (_SubsurfaceEnabled != 0 && IsSubsurfaceSurface(surface) && !IsThinWalledTranslucentSurface(surface))
+    {
+        PathSampler pathSample = CreatePathSampler(pixel, (uint)_CurrentSampleIndex);
+        if (GetBounceSssLobeSelector(pathSample, depth) < SubsurfaceBranchProbability(OpenPbrSubsurfaceMixWeight(surface)))
+        {
+            uint2 probe = 0u;
+            RandomWalkResult walk = SampleSubsurfaceExit(surface, hit.instanceId, pathSample, depth, probe);
+            stored.reserved = walk.exited ? probe.x : 0u;
+            stored.packedNormalsRoughAnisoTangent.y = probe.y;
+        }
+    }
+    return stored;
+}
+#endif
+
+void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit surfaceHit, uint probeDistance, bool directOnly)
 {
     if (!IsPathActive(state) || state.depth >= state.maxBouncesForPath)
         return;
@@ -199,6 +251,9 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 #endif
 
 #if !defined(LUCENT_PATH_SHADE_NEE_ONLY)
+    if (directOnly)
+        return;
+
     bool isPreviousVertexScattering = state.depth > 0u && WasPreviousBounceSpecular(state) == false;
     bool previousEnvNee = HadEnvNeeAtPrevVertex(state);
     bool previousSurfelNee = HadSurfelNeeAtPrevVertex(state);
@@ -208,41 +263,23 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     if (_SubsurfaceEnabled != 0 && IsSubsurfaceSurface(surface) && IsThinWalledTranslucentSurface(surface) == false)
     {
         state.flags |= PATH_FLAG_STOCHASTIC_SCATTER;
-        float subsurfaceProbability = OpenPbrSubsurfaceMixWeight(surface);
+        float subsurfaceWeight = OpenPbrSubsurfaceMixWeight(surface);
+        float subsurfaceProbability = SubsurfaceBranchProbability(subsurfaceWeight);
         float uSubsurfacePick = GetBounceSssLobeSelector(pathSample, state.depth);
         bool takeSubsurfaceBranch = uSubsurfacePick < subsurfaceProbability;
 
         if (takeSubsurfaceBranch)
         {
-            SubsurfaceMedium medium = BuildSubsurfaceMedium(surface.subsurfaceColor, surface.subsurfaceRadius, surface.subsurfaceScale, surface.subsurfaceAnisotropy);
-            float3 inwardNormal = SafeNormalize(-surface.geomNormal, float3(0.0, -1.0, 0.0));
-            float3 entryDirection = SampleCosineHemisphere(inwardNormal, GetBounceSssDirectionSample(pathSample, state.depth));
-            float3 entryPosition = surface.position + inwardNormal * max(_SurfaceBias, EPSILON);
-            uint sssSeed = pathSample.pixelSeed ^ pathSample.sampleIndex ^ (state.depth * 0x68E31DA4u) ^ 0x7F6F2A8Du;
+            uint2 probe = uint2(probeDistance, surfaceHit.packedNormalsRoughAnisoTangent.y);
             uint entryInstanceId = surfaceHit.instanceId;
-
-            RandomWalkResult walk;
-            bool usedThinBtdf = ExecuteThinSubsurfaceBtdf(
-                medium,
-                entryPosition,
-                entryDirection,
-                entryInstanceId,
-                max(_BounceMaxDistance, EPSILON),
-                GetBounceVolumePhaseSample(pathSample, state.depth),
-                walk);
-            if (!usedThinBtdf)
-            {
-                float3 sssEffectiveRadius = max(surface.subsurfaceRadius * surface.subsurfaceScale, float3(1e-6, 1e-6, 1e-6));
-                walk = ExecuteDiffusionSss(surface.subsurfaceColor, sssEffectiveRadius, surface.position, surface.geomNormal, entryInstanceId, sssSeed);
-            }
-
+            RandomWalkResult walk = SampleSubsurfaceExit(surface, entryInstanceId, pathSample, state.depth, probe);
             if (!walk.exited || Max3(walk.throughput) <= 1e-6)
             {
                 SetPathActive(state, false);
                 return;
             }
 
-            float3 sssScale = walk.throughput * _SubsurfaceIntensity;
+            float3 sssScale = walk.throughput * (_SubsurfaceIntensity * subsurfaceWeight / subsurfaceProbability);
             state.throughput *= sssScale;
             SetPathSubsurfaceMediumState(state, entryInstanceId, walk.traveledDistance, walk.transportMode);
 
@@ -252,7 +289,9 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
             sssExitRay.direction = exitDirWorld;
             sssExitRay.maxDistance = max(_BounceMaxDistance, EPSILON);
             SetPathRay(state, sssExitRay);
-            state.prevBsdfPdf = max(INV_PI, 1e-6);
+            state.prevBsdfPdf = saturate(dot(walk.exitNormal, exitDirWorld)) * INV_PI;
+            SetEnvNeeAtPrevVertex(state, false);
+            SetSurfelNeeAtPrevVertex(state, false);
             state.guideRoughness = 1.0;
             SetPreviousBounceSpecular(state, false);
             SetPathSignalKind(state, ResolveScatteringSignalKind(GetPathSignalKind(state), BXDF_FLAG_REFLECTION | BXDF_FLAG_DIFFUSE, state.depth));
@@ -262,7 +301,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
             return;
         }
 
-        float nonSubsurfaceCompensation = min(rcp(max(1.0 - subsurfaceProbability, 1e-4)), SSS_MAX_BRANCH_COMPENSATION);
+        float nonSubsurfaceCompensation = rcp(1.0 - subsurfaceProbability);
         state.throughput *= nonSubsurfaceCompensation;
     }
 
@@ -311,6 +350,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
         ray.origin = surface.position + ray.direction * _SurfaceBias;
         ray.direction = SafeNormalize(ray.direction, surface.normal);
         SetPathRay(state, ray);
+        state.mediumKind = PATH_MEDIUM_KIND_NONE;
         state.prevBsdfPdf = 1.0;
         state.guideRoughness = SurfaceGuideRoughness(surface);
         SetPreviousBounceSpecular(state, true);
@@ -366,6 +406,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     }
     else
     {
+        state.mediumKind = PATH_MEDIUM_KIND_NONE;
         state.prevBsdfPdf = bsdfPdf;
         state.guideRoughness = SurfaceGuideRoughness(surface);
         SetPreviousBounceSpecular(state, (sampleFlags & BXDF_FLAG_SPECULAR) != 0u);

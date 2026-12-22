@@ -15,7 +15,7 @@ Material:
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
-  m_DoubleSidedGI: 0
+  m_DoubleSidedGI: 1
   m_CustomRenderQueue: -1
   stringTagMap: {}
   disabledShaderPasses:
@@ -54,14 +54,14 @@ Material:
     - _OpenPbrBaseWeight: 1
     - _OpenPbrBaseDiffuseRoughness: 0
     - _OpenPbrBaseMetalness: 0
-    - _OpenPbrSpecularWeight: 1
+    - _OpenPbrSpecularWeight: 0.46
     - _OpenPbrSpecularRoughness: 0.8
-    - _OpenPbrSpecularIOR: 1.5
+    - _OpenPbrSpecularIOR: 1.46
     - _OpenPbrSpecularRoughnessAnisotropy: 0
     - _OpenPbrTransmissionWeight: 0
-    - _OpenPbrSubsurfaceWeight: 0
+    - _OpenPbrSubsurfaceWeight: 0.53
     - _OpenPbrSubsurfaceRadiusScale: 1
-    - _OpenPbrSubsurfaceScatterAnisotropy: 0
+    - _OpenPbrSubsurfaceScatterAnisotropy: -0.12
     - _OpenPbrFuzzWeight: 0
     - _OpenPbrFuzzRoughness: 0.5
     - _OpenPbrCoatWeight: 0
@@ -74,13 +74,13 @@ Material:
     - _OpenPbrThinFilmIOR: 1.4
     - _OpenPbrEmissionLuminance: 0
     - _OpenPbrGeometryOpacity: 1
-    - _OpenPbrGeometryThinWalled: 0
+    - _OpenPbrGeometryThinWalled: 1
     m_Colors:
-    - _BaseColor: {r: 0.812, g: 0.832, b: 0.877, a: 1}
+    - _BaseColor: {r: 0.903398, g: 0.923209, b: 0.947341, a: 1}
     - _EmissionColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrSpecularColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrTransmissionColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OpenPbrSubsurfaceColor: {r: 0.8, g: 0.8, b: 0.8, a: 1}
+    - _OpenPbrSubsurfaceColor: {r: 0.91, g: 0.92, b: 0.89, a: 1}
     - _OpenPbrSubsurfaceRadius: {r: 1, g: 0.5, b: 0.25, a: 1}
     - _OpenPbrFuzzColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrCoatColor: {r: 1, g: 1, b: 1, a: 1}

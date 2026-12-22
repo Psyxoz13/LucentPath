@@ -871,6 +871,16 @@ float BSDF_PDF(BSDF bsdf, float3 woWorld, float3 wiWorld, uint sampleFlags)
     return pdf;
 }
 
+void AccumulateLobePdf(SurfaceData surface, BxDF bxdf, float3 wo, float3 wi, bool reflect, uint sampleFlags,
+    inout float totalSelectionWeight, inout float weightedPdf)
+{
+    float weight = BxDFSelectionWeight(surface, bxdf, wo);
+    totalSelectionWeight += weight;
+    uint directionFlag = reflect ? BXDF_FLAG_REFLECTION : BXDF_FLAG_TRANSMISSION;
+    if ((bxdf.flags & directionFlag) != 0u)
+        weightedPdf += weight * BxDF_PDF(bxdf, wo, wi, sampleFlags);
+}
+
 float BSDF_PDF(SurfaceData surface, ShadingFrame frame, LobeSet set, float3 woWorld, float3 wiWorld, uint sampleFlags)
 {
     if (SelectableLobeCount(set) == 0u)
@@ -886,22 +896,6 @@ float BSDF_PDF(SurfaceData surface, ShadingFrame frame, LobeSet set, float3 woWo
     float pdf = 0.0;
 
     [loop]
-    for (uint pdfWeightIndex = 0u; pdfWeightIndex < 6u; pdfWeightIndex++)
-    {
-        if (pdfWeightIndex >= SelectableLobeCount(set))
-            break;
-
-        BxDF bxdf = BuildPresentLobe(surface, set, pdfWeightIndex);
-        if (!BxDFMatchesFlags(bxdf, sampleFlags))
-            continue;
-
-        totalSelectionWeight += BxDFSelectionWeight(surface, bxdf, wo);
-    }
-
-    if (totalSelectionWeight <= 0.0)
-        return 0.0;
-
-    [loop]
     for (uint pdfEvalIndex = 0u; pdfEvalIndex < 6u; pdfEvalIndex++)
     {
         if (pdfEvalIndex >= SelectableLobeCount(set))
@@ -911,15 +905,10 @@ float BSDF_PDF(SurfaceData surface, ShadingFrame frame, LobeSet set, float3 woWo
         if (!BxDFMatchesFlags(bxdf, sampleFlags))
             continue;
 
-        bool componentReflects = (bxdf.flags & BXDF_FLAG_REFLECTION) != 0u;
-        bool componentTransmits = (bxdf.flags & BXDF_FLAG_TRANSMISSION) != 0u;
-        if ((reflect && !componentReflects) || (!reflect && !componentTransmits))
-            continue;
-
-        pdf += (BxDFSelectionWeight(surface, bxdf, wo) / totalSelectionWeight) * BxDF_PDF(bxdf, wo, wi, sampleFlags);
+        AccumulateLobePdf(surface, bxdf, wo, wi, reflect, sampleFlags, totalSelectionWeight, pdf);
     }
 
-    return pdf;
+    return totalSelectionWeight > 0.0 ? pdf / totalSelectionWeight : 0.0;
 }
 
 void BSDF_f_and_PDF(BSDF bsdf, float3 woWorld, float3 wiWorld, uint transportMode, uint sampleFlags, out float3 f, out float pdf)
@@ -992,18 +981,6 @@ void BSDF_f_and_PDF(SurfaceData surface, ShadingFrame frame, LobeSet set, float3
     bool reflect = dot(woWorld, frame.geomNormal) * dot(wiWorld, frame.geomNormal) > 0.0;
 
     float totalSelectionWeight = 0.0;
-    for (uint weightIndex = 0u; weightIndex < 6u; weightIndex++)
-    {
-        if (weightIndex >= SelectableLobeCount(set))
-            break;
-
-        BxDF weightBxdf = BuildPresentLobe(surface, set, weightIndex);
-        if (!BxDFMatchesFlags(weightBxdf, sampleFlags))
-            continue;
-
-        totalSelectionWeight += BxDFSelectionWeight(surface, weightBxdf, wo);
-    }
-
     float3 fAccum = 0.0;
     float pdfAccum = 0.0;
     float sheenWeight = SheenBaseWeightSurface(surface, wo);
@@ -1016,18 +993,17 @@ void BSDF_f_and_PDF(SurfaceData surface, ShadingFrame frame, LobeSet set, float3
         if (!BxDFMatchesFlags(bxdf, sampleFlags))
             continue;
 
+        AccumulateLobePdf(surface, bxdf, wo, wi, reflect, sampleFlags, totalSelectionWeight, pdfAccum);
         bool componentReflects = (bxdf.flags & BXDF_FLAG_REFLECTION) != 0u;
         bool componentTransmits = (bxdf.flags & BXDF_FLAG_TRANSMISSION) != 0u;
         if ((reflect && !componentReflects) || (!reflect && !componentTransmits))
             continue;
 
         fAccum += BxDF_f(bxdf, wo, wi, transportMode) * ApplyLayeredAttenuation(surface, bxdf, wo, wi, sheenWeight);
-        if (totalSelectionWeight > 0.0)
-            pdfAccum += (BxDFSelectionWeight(surface, bxdf, wo) / totalSelectionWeight) * BxDF_PDF(bxdf, wo, wi, sampleFlags);
     }
 
     f = fAccum * FrameShadingNormalCorrection(frame, woWorld, wiWorld, transportMode);
-    pdf = pdfAccum;
+    pdf = totalSelectionWeight > 0.0 ? pdfAccum / totalSelectionWeight : 0.0;
 }
 
 float3 BSDF_f_Signal(BSDF bsdf, float3 woWorld, float3 wiWorld, uint transportMode, uint signalKind)
@@ -1109,8 +1085,10 @@ void BSDF_f_AllSignals(BSDF bsdf, float3 woWorld, float3 wiWorld, uint transport
 }
 
 void BSDF_f_AllSignals(SurfaceData surface, ShadingFrame frame, LobeSet set, float3 woWorld, float3 wiWorld, uint transportMode,
-    out float3 fSurface, out float3 fReflection, out float3 fTransmission)
+    out float3 fSurface, out float3 fReflection, out float3 fTransmission, bool evaluatePdf, out float pdf)
 {
+    pdf = 0.0;
+    float totalSelectionWeight = 0.0;
     fSurface = 0.0;
     fReflection = 0.0;
     fTransmission = 0.0;
@@ -1137,6 +1115,9 @@ void BSDF_f_AllSignals(SurfaceData surface, ShadingFrame frame, LobeSet set, flo
         if (bxdf.kind == BXDF_KIND_NONE)
             continue;
 
+        if (evaluatePdf)
+            AccumulateLobePdf(surface, bxdf, wo, wi, reflect, BXDF_FLAG_ALL, totalSelectionWeight, pdf);
+
         float3 contribution = BxDF_f(bxdf, wo, wi, transportMode) * correction;
         contribution *= ApplyLayeredAttenuation(surface, bxdf, wo, wi, sheenWeight);
 
@@ -1153,8 +1134,16 @@ void BSDF_f_AllSignals(SurfaceData surface, ShadingFrame frame, LobeSet set, flo
             fTransmission += contribution;
         }
     }
+
+    pdf = totalSelectionWeight > 0.0 ? pdf / totalSelectionWeight : 0.0;
 }
 
+void BSDF_f_AllSignals(SurfaceData surface, ShadingFrame frame, LobeSet set, float3 woWorld, float3 wiWorld, uint transportMode,
+    out float3 fSurface, out float3 fReflection, out float3 fTransmission)
+{
+    float unusedPdf;
+    BSDF_f_AllSignals(surface, frame, set, woWorld, wiWorld, transportMode, fSurface, fReflection, fTransmission, false, unusedPdf);
+}
 
 bool BSDF_Sample_f(BSDF bsdf, float3 woWorld, float componentSelector, float2 u, uint transportMode, uint sampleFlags, out BSDFSample sample)
 {

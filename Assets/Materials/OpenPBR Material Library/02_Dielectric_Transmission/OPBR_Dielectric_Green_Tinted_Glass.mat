@@ -46,6 +46,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _OpenPbrTransmissionDepth: 0.08
     - _AlphaClip: 0
     - _BumpScale: 1
     - _Cull: 2
@@ -58,7 +59,7 @@ Material:
     - _OpenPbrSpecularRoughness: 0.08
     - _OpenPbrSpecularIOR: 1.52
     - _OpenPbrSpecularRoughnessAnisotropy: 0
-    - _OpenPbrTransmissionWeight: 0.85
+    - _OpenPbrTransmissionWeight: 1
     - _OpenPbrSubsurfaceWeight: 0
     - _OpenPbrSubsurfaceRadiusScale: 1
     - _OpenPbrSubsurfaceScatterAnisotropy: 0

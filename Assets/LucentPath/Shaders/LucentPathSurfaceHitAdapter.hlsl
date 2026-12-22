@@ -4,6 +4,12 @@
 #include "Assets/LucentPath/Shaders/LucentPathSurfaceHit.hlsl"
 #include "Assets/LucentPath/Shaders/LucentPathMaterialTable.hlsl"
 
+#ifndef LUCENT_PATH_SUBSURFACE_DECLARED
+#define LUCENT_PATH_SUBSURFACE_DECLARED
+int _SubsurfaceEnabled;
+float _SubsurfaceIntensity;
+#endif
+
 SurfaceInteraction CreateSurfaceInteraction(GpuSurfaceHit hit, Ray ray)
 {
     SurfaceInteraction si;
@@ -41,7 +47,10 @@ SurfaceData GetSurface(GpuSurfaceHit hit, Ray ray)
     uint hitFlags = GetSurfaceHitFlags(hit);
     uint materialModelInt = GetSurfaceHitMaterialModel(hit);
     GpuMaterialRow row = LoadLucentMaterialRow(hit.materialIndex);
-    LucentResolvedMaterial m = ResolveLucentMaterial(row, materialModelInt, hit.uv);
+    LucentResolvedMaterial m = ResolveLucentMaterial(row, materialModelInt, hit.uv, (asuint(hit.positionPacked.w) >> 16u) & 255u);
+
+    if (_SubsurfaceEnabled == 0 && !m.thinWalled)
+        m.subsurfaceWeight = 0.0;
 
     float roughness = saturate(m.specularRoughness);
     float anisotropy = clamp(m.specularAnisotropy, -0.95, 0.95);

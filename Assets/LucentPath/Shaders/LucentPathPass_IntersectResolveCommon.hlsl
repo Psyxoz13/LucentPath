@@ -78,7 +78,7 @@ bool ResolveBsdfSampledAnalyticLightTerminal(uint2 pixel, Ray ray, Hit hit, inou
     }
 
     uint signalKind = GetPathSignalKind(state);
-    float misWeight = GetBsdfSampledLightMisWeight(state.depth, WasPreviousBounceSpecular(state), state.prevBsdfPdf, areaLightPdf);
+    float misWeight = state.mediumKind == PATH_MEDIUM_KIND_SUBSURFACE ? 1.0 : GetBsdfSampledLightMisWeight(state.depth, WasPreviousBounceSpecular(state), state.prevBsdfPdf, areaLightPdf);
     float3 radiance = state.throughput * areaLightRadiance * _DirectIntensity * misWeight;
     AccumulateTerminalRadiance(pixel, ray, signalKind, radiance, areaLightT, 1u, 0u, state, true);
 
@@ -472,9 +472,8 @@ void ResolveSurfaceTerminal(
 {
     if (state.depth == 0u)
     {
-        BSDF primaryBsdf = BuildBSDF(surface);
-        SetPrimaryReflectionSurface(state, BSDFHasReflectionSignal(primaryBsdf), SurfaceGuideRoughness(surface));
-        SetPrimaryTransmissionSurface(state, BSDFHasTransmissionSignal(primaryBsdf));
+        SetPrimaryReflectionSurface(state, SurfaceHasReflectionSignal(surface), SurfaceGuideRoughness(surface));
+        SetPrimaryTransmissionSurface(state, SurfaceHasTransmissionSignal(surface));
         AccumulateFrameAlpha(pixel, ResolvePrimarySurfaceAlpha(surface));
         AccumulateFrameHitMask(pixel, 1.0);
     }
@@ -534,7 +533,7 @@ bool ResolveFinalizeSampleBeforeSurface(uint2 pixel, Ray ray, Hit hit, inout Pat
         if (Max3(state.throughput) > 1e-4)
         {
             uint signalKind = GetPathSignalKind(state);
-            float misWeight = GetBsdfSampledLightMisWeight(state.depth, WasPreviousBounceSpecular(state), state.prevBsdfPdf, areaLightPdf);
+            float misWeight = state.mediumKind == PATH_MEDIUM_KIND_SUBSURFACE ? 1.0 : GetBsdfSampledLightMisWeight(state.depth, WasPreviousBounceSpecular(state), state.prevBsdfPdf, areaLightPdf);
             float3 radiance = state.throughput * areaLightRadiance * _DirectIntensity * misWeight;
             AccumulateTerminalRadiance(pixel, ray, signalKind, radiance, areaLightT, 1u, 0u, state, true);
         }

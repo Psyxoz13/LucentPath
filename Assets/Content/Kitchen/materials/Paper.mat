@@ -18,7 +18,7 @@ Material:
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
-  m_CustomRenderQueue: 3000
+  m_CustomRenderQueue: 2000
   stringTagMap: {}
   disabledShaderPasses: []
   m_LockedProperties: 
@@ -73,7 +73,7 @@ Material:
     m_Floats:
     - _AlphaClip: 0
     - _BumpScale: 0
-    - _Cull: 2
+    - _Cull: 0
     - _Cutoff: 0.5
     - _DetailNormalMapScale: 1
     - _DstBlend: 10
@@ -98,13 +98,13 @@ Material:
     - _OpenPbrFuzzWeight: 1
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 1
-    - _OpenPbrSpecularIOR: 1.472
-    - _OpenPbrSpecularRoughness: 0.021
+    - _OpenPbrSpecularIOR: 1.46
+    - _OpenPbrSpecularRoughness: 0.8
     - _OpenPbrSpecularRoughnessAnisotropy: 0
-    - _OpenPbrSpecularWeight: 1
+    - _OpenPbrSpecularWeight: 0.46
     - _OpenPbrSubsurfaceRadiusScale: 1
-    - _OpenPbrSubsurfaceScatterAnisotropy: 0
-    - _OpenPbrSubsurfaceWeight: 0
+    - _OpenPbrSubsurfaceScatterAnisotropy: -0.08
+    - _OpenPbrSubsurfaceWeight: 0.57
     - _OpenPbrThinFilmIOR: 1.4
     - _OpenPbrThinFilmThickness: 0.5
     - _OpenPbrThinFilmWeight: 0

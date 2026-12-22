@@ -83,7 +83,7 @@ Material:
     - _Mode: 0
     - _OcclusionStrength: 1
     - _OpenPbrBaseDiffuseRoughness: 0.40000004
-    - _OpenPbrBaseMetalness: 0
+    - _OpenPbrBaseMetalness: 1
     - _OpenPbrBaseWeight: 1
     - _OpenPbrCoatAffectColor: 0
     - _OpenPbrCoatAffectRoughness: 0
@@ -98,7 +98,7 @@ Material:
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 0
     - _OpenPbrSpecularIOR: 1.5
-    - _OpenPbrSpecularRoughness: 0.40000004
+    - _OpenPbrSpecularRoughness: 0.33
     - _OpenPbrSpecularRoughnessAnisotropy: 0
     - _OpenPbrSpecularWeight: 1
     - _OpenPbrSubsurfaceRadiusScale: 1

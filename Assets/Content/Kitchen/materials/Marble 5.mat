@@ -98,9 +98,9 @@ Material:
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 0
     - _OpenPbrSpecularIOR: 1.5
-    - _OpenPbrSpecularRoughness: 0
+    - _OpenPbrSpecularRoughness: 0.23
     - _OpenPbrSpecularRoughnessAnisotropy: 0
-    - _OpenPbrSpecularWeight: 0
+    - _OpenPbrSpecularWeight: 1
     - _OpenPbrSubsurfaceRadiusScale: 1
     - _OpenPbrSubsurfaceScatterAnisotropy: 0
     - _OpenPbrSubsurfaceWeight: 0

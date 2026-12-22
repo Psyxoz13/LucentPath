@@ -76,7 +76,7 @@ Material:
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 0
     m_Colors:
-    - _BaseColor: {r: 0.023, g: 0.023, b: 0.023, a: 1}
+    - _BaseColor: {r: 0.164098, g: 0.164097, b: 0.164098, a: 1}
     - _EmissionColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrSpecularColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrTransmissionColor: {r: 1, g: 1, b: 1, a: 1}

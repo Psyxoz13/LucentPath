@@ -80,7 +80,7 @@ Material:
     - _EmissionColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrSpecularColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrTransmissionColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OpenPbrSubsurfaceColor: {r: 0.808, g: 0.811, b: 0.699, a: 1}
+    - _OpenPbrSubsurfaceColor: {r: 0.913905, g: 0.912594, b: 0.844456, a: 1}
     - _OpenPbrSubsurfaceRadius: {r: 1.842, g: 1.044, b: 0.35, a: 1}
     - _OpenPbrFuzzColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrCoatColor: {r: 1, g: 1, b: 1, a: 1}

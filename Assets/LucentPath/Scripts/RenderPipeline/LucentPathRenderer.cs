@@ -329,6 +329,9 @@ namespace LucentPath.Rendering
             var cameraJitterUv = new Vector2(-jitterPixels.x / state.Width, -jitterPixels.y / state.Height);
             var prevCameraJitterUv = state.IsValid ? state.LastCameraJitterUv : cameraJitterUv;
 
+            float pixelWidth = 2f / (Mathf.Max(1, dlssPlan.InputHeight) * Mathf.Max(Mathf.Abs(camera.projectionMatrix.m11), 1e-6f));
+            cmd.SetGlobalVector("_LucentPixelSpread", new Vector4(camera.orthographic ? 0f : pixelWidth,
+                camera.orthographic ? pixelWidth : 0f, _resources.FrameIndex & 65535, 0f));
             cmd.SetGlobalVector(PipelineShaderProperties.CameraJitterUvProperty, cameraJitterUv);
             cmd.SetGlobalVector(PipelineShaderProperties.PrevCameraJitterUvProperty, prevCameraJitterUv);
             cmd.SetGlobalTexture(PipelineShaderProperties.CheckerboardHistoryMomentsProperty, state.PrevMoments.nameID);

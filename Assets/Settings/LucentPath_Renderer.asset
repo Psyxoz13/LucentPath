@@ -105,6 +105,7 @@ MonoBehaviour:
     TransmissionBounces: 4
     RussianRouletteStart: 2
     IsEnvironmentNee: 1
+    IsAlphaTestedShadowTracing: 0
     LightNeeRisCandidates: 1
     IsEmissiveSurfelNee: 0
     EmissiveSurfelNeeMaxCandidates: 8

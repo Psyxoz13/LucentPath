@@ -339,6 +339,7 @@ bool TraceSystemShadowHit(uint2 pixel, Ray shadowRay, bool writeShadowGuide)
 
     RayPayload payload;
     InitRayPayloadMiss(payload, rayDesc.TMax, 1u);
+    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY;
 
     TraceRay(
         _RayTracingAccelerationStructure,
@@ -378,7 +379,7 @@ bool TraceSystemShadowHit(uint2 pixel, Ray shadowRay, bool writeShadowGuide)
     rayDesc.TMin = max(_SurfaceBias, EPSILON);
     rayDesc.TMax = max(shadowRay.maxDistance, EPSILON);
 
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rayQuery;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_CULL_NON_OPAQUE> rayQuery;
     rayQuery.TraceRayInline(
         _RayTracingAccelerationStructure,
         RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES,
@@ -448,6 +449,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
 
         RayPayload payload;
         InitRayPayloadMiss(payload, remaining, 1u);
+        payload.g6 |= LUCENT_PAYLOAD_SHADOW;
 
         TraceRay(
             _RayTracingAccelerationStructure,
@@ -478,22 +480,27 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
         segmentRay.origin = origin;
         segmentRay.direction = direction;
         segmentRay.maxDistance = remaining;
-        GpuSurfaceHit segmentSurfaceHit = UnpackHitPayload(payload, segmentRay.origin, segmentRay.direction);
-        SurfaceData surface = GetSurface(segmentSurfaceHit, segmentRay);
-
-        bool traversable = CanTraverseShadowDielectric(surface);
-        bool thinDielectric = IsThinDielectricSurface(surface) && surface.transmissionWeight > 1e-3 && SurfaceSpecularEffectivelySmooth(surface);
+        SurfaceData surface = (SurfaceData)0;
+        bool traversable = false;
+        bool thinDielectric = false;
+        if ((payload.g6 & LUCENT_PAYLOAD_DISTANCE_ONLY) == 0u)
+        {
+            GpuSurfaceHit segmentSurfaceHit = UnpackHitPayload(payload, segmentRay.origin, segmentRay.direction);
+            surface = GetSurface(segmentSurfaceHit, segmentRay);
+            traversable = CanTraverseShadowDielectric(surface);
+            thinDielectric = IsThinDielectricSurface(surface) && surface.transmissionWeight > 1e-3 && SurfaceSpecularEffectivelySmooth(surface);
+        }
 
         if (!traversable && !thinDielectric)
         {
 #if defined(LUCENT_PATH_KERNEL_DIRECT_LIGHTING)
             if (writeShadowGuide)
             {
-                float3 hitPosition = surface.position;
+                float3 hitPosition = origin + direction * segmentDistance;
                 float currentDepth = GetSystemShadowHistoryViewDepth(hitPosition);
                 float2 currentUv = RemoveCameraJitterFromUv((float2(pixel) + 0.5) / float2(_Width, _Height));
                 float2 prevUv = ProjectSystemShadowHistoryWorldToUv(hitPosition);
-                uint instanceId = segmentSurfaceHit.instanceId;
+                uint instanceId = GetRayPayloadInstanceId(payload);
 
                 _ShadowGuide0[pixel] = float4(-direction, currentDepth);
                 _ShadowGuide1[pixel] = float4(currentUv - prevUv, (float)instanceId, 0.0);
@@ -517,7 +524,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
             float fresnel = FresnelDielectric(cosIncidence, 1.0, ResolveSurfaceSpecularIor(surface));
             fresnel = min(fresnel, LUCENT_PATH_SHADOW_FRESNEL_CLAMP);
             float interfaceTransmit = saturate(1.0 - fresnel) * saturate(surface.transmissionWeight);
-            transmittance *= float3(interfaceTransmit, interfaceTransmit, interfaceTransmit);
+            transmittance *= interfaceTransmit * (surface.transmissionDepth <= 0.0 ? surface.transmissionColor : 1.0.xxx);
             if (Max3(transmittance) <= 1e-4)
                 return float3(0.0, 0.0, 0.0);
 
@@ -525,7 +532,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
             {
                 insideDielectric = true;
                 dielectricTint = surface.transmissionColor;
-                dielectricDepth = surface.transmissionDepth > 0.0 ? surface.transmissionDepth : 1.0;
+                dielectricDepth = surface.transmissionDepth;
             }
             else
             {
@@ -581,7 +588,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
         rayDesc.TMin = bias;
         rayDesc.TMax = remaining;
 
-        RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rayQuery;
+        RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_CULL_NON_OPAQUE> rayQuery;
         rayQuery.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, rayDesc);
         rayQuery.Proceed();
 
@@ -633,7 +640,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
 
         float fresnel = min(0.04, LUCENT_PATH_SHADOW_FRESNEL_CLAMP);
         float interfaceTransmit = saturate(1.0 - fresnel) * saturate(tWeight);
-        transmittance *= float3(interfaceTransmit, interfaceTransmit, interfaceTransmit);
+        transmittance *= interfaceTransmit * (matTransmissionDepth <= 0.0 ? tint : 1.0.xxx);
         if (Max3(transmittance) <= 1e-4)
             return float3(0.0, 0.0, 0.0);
 
@@ -641,7 +648,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
         {
             insideDielectric = true;
             dielectricTint = tint;
-            dielectricDepth = matTransmissionDepth > 0.0 ? matTransmissionDepth : 1.0;
+            dielectricDepth = matTransmissionDepth;
         }
         else
         {
@@ -888,7 +895,9 @@ void EstimateAnalyticDirectLightingRis(
         float3 sF;
         float3 rF;
         float3 tF;
-        BSDF_f_AllSignals(surface, frame, set, wo, wi, TRANSPORT_MODE_RADIANCE, sF, rF, tF);
+        bool useMis = !isDelta && IsAnalyticAreaLight(light);
+        float bsdfPdf;
+        BSDF_f_AllSignals(surface, frame, set, wo, wi, TRANSPORT_MODE_RADIANCE, sF, rF, tF, useMis, bsdfPdf);
         float3 fTotal = sF + rF + tF;
         if (Max3(fTotal) <= 1e-8)
             continue;
@@ -902,7 +911,7 @@ void EstimateAnalyticDirectLightingRis(
         if (q <= 0.0)
             continue;
 
-        float mis = isDelta || IsAnalyticAreaLight(light) == false ? 1.0 : PowerHeuristic(q, BSDF_PDF(surface, frame, set, wo, wi, BXDF_FLAG_ALL));
+        float mis = useMis ? PowerHeuristic(q, bsdfPdf) : 1.0;
         float targetScalar = dot(fTotal * radiance, float3(0.2126, 0.7152, 0.0722)) * cosTheta * terminator * mis;
         if (targetScalar <= 0.0)
             continue;
@@ -962,7 +971,23 @@ void EstimateAnalyticDirectLightingRis(
     transmissionContribution = selTransmissionF * commonScale;
 }
 
-#if !defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+#if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out float hitT)
+{
+    RayDesc ray;
+    ray.Origin = origin;
+    ray.Direction = dir;
+    ray.TMin = max(_SurfaceBias, EPSILON);
+    ray.TMax = max(_BounceMaxDistance, EPSILON);
+    RayPayload payload;
+    InitRayPayloadMiss(payload, ray.TMax, 1u);
+    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY;
+    TraceRay(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, 0, 1, 0, ray, payload);
+    instanceId = GetRayPayloadInstanceId(payload);
+    hitT = GetRayPayloadHitDistance(payload);
+    return GetRayPayloadHit(payload) != 0u;
+}
+#else
 bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out float hitT)
 {
     instanceId = 0u;
@@ -973,7 +998,7 @@ bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out f
     rayDesc.TMin = max(_SurfaceBias, EPSILON);
     rayDesc.TMax = max(_BounceMaxDistance, EPSILON);
 
-    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rayQuery;
+    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_CULL_NON_OPAQUE> rayQuery;
     rayQuery.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, rayDesc);
     rayQuery.Proceed();
     if (rayQuery.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
@@ -1000,7 +1025,6 @@ void EstimateSurfelDirectLighting(
     reflectionContribution = 0.0;
     transmissionContribution = 0.0;
 
-#if !defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
     if (_EmissiveSurfelNeeEnabled == 0 || SelectableLobeCount(set) == 0u)
         return;
 
@@ -1036,7 +1060,8 @@ void EstimateSurfelDirectLighting(
     float3 sF;
     float3 rF;
     float3 tF;
-    BSDF_f_AllSignals(surface, frame, set, wo, dir, TRANSPORT_MODE_RADIANCE, sF, rF, tF);
+    float bsdfPdf;
+    BSDF_f_AllSignals(surface, frame, set, wo, dir, TRANSPORT_MODE_RADIANCE, sF, rF, tF, true, bsdfPdf);
     if (Max3(sF + rF + tF) <= 1e-8)
         return;
 #endif
@@ -1055,7 +1080,8 @@ void EstimateSurfelDirectLighting(
     float3 sF;
     float3 rF;
     float3 tF;
-    BSDF_f_AllSignals(surface, frame, set, wo, dir, TRANSPORT_MODE_RADIANCE, sF, rF, tF);
+    float bsdfPdf;
+    BSDF_f_AllSignals(surface, frame, set, wo, dir, TRANSPORT_MODE_RADIANCE, sF, rF, tF, true, bsdfPdf);
     if (Max3(sF + rF + tF) <= 1e-8)
         return;
     float guidePdf = EvaluateSurfelGuidePdf(surface.position, dir, candidateCount, totalPower);
@@ -1063,13 +1089,11 @@ void EstimateSurfelDirectLighting(
         return;
 #endif
 
-    float bsdfPdf = BSDF_PDF(surface, frame, set, wo, dir, BXDF_FLAG_ALL);
     float mis = PowerHeuristic(guidePdf, bsdfPdf);
     float3 base = radiance * cosTheta * terminator * mis / max(guidePdf, 1e-6) * neeSampleWeight;
     surfaceContribution = sF * base;
     reflectionContribution = rF * base;
     transmissionContribution = tF * base;
-#endif
 }
 
 void EstimateDistantDirectLighting(
@@ -1321,9 +1345,8 @@ void EstimateDirectLightingSplitWithBSDF(
             float3 surfaceF;
             float3 reflectionF;
             float3 transmissionF;
-            BSDF_f_AllSignals(surface, frame, set, wo, ctx.wi, TRANSPORT_MODE_RADIANCE, surfaceF, reflectionF, transmissionF);
-
-            float bsdfPdf = ctx.isDelta ? 0.0 : BSDF_PDF(surface, frame, set, wo, ctx.wi, BXDF_FLAG_ALL);
+            float bsdfPdf;
+            BSDF_f_AllSignals(surface, frame, set, wo, ctx.wi, TRANSPORT_MODE_RADIANCE, surfaceF, reflectionF, transmissionF, !ctx.isDelta && ctx.isBsdfReachable, bsdfPdf);
             surfaceContribution += EvaluateDirectLightingRadiance(ctx, wo, surfaceF, bsdfPdf);
             reflectionContribution += EvaluateDirectLightingRadiance(ctx, wo, reflectionF, bsdfPdf);
             transmissionContribution += EvaluateDirectLightingRadiance(ctx, wo, transmissionF, bsdfPdf);
@@ -1376,10 +1399,10 @@ void EstimateDirectLightingSplitWithBSDF(
                     float3 envSurfaceF;
                     float3 envReflectionF;
                     float3 envTransmissionF;
-                    BSDF_f_AllSignals(surface, frame, set, wo, envDir, TRANSPORT_MODE_RADIANCE, envSurfaceF, envReflectionF, envTransmissionF);
+                    float envBsdfPdf;
+                    BSDF_f_AllSignals(surface, frame, set, wo, envDir, TRANSPORT_MODE_RADIANCE, envSurfaceF, envReflectionF, envTransmissionF, true, envBsdfPdf);
                     if (Max3(envSurfaceF + envReflectionF + envTransmissionF) > 1e-8)
                     {
-                        float envBsdfPdf = BSDF_PDF(surface, frame, set, wo, envDir, BXDF_FLAG_ALL);
                         float envMis = PowerHeuristic(envPdf, envBsdfPdf);
                         float3 envBase = envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
                         surfaceContribution += envSurfaceF * envBase;
@@ -1394,7 +1417,8 @@ void EstimateDirectLightingSplitWithBSDF(
                 float3 envSurfaceF;
                 float3 envReflectionF;
                 float3 envTransmissionF;
-                BSDF_f_AllSignals(surface, frame, set, wo, envDir, TRANSPORT_MODE_RADIANCE, envSurfaceF, envReflectionF, envTransmissionF);
+                float envBsdfPdf;
+                BSDF_f_AllSignals(surface, frame, set, wo, envDir, TRANSPORT_MODE_RADIANCE, envSurfaceF, envReflectionF, envTransmissionF, true, envBsdfPdf);
                 float3 envFTotal = envSurfaceF + envReflectionF + envTransmissionF;
                 if (Max3(envFTotal) > 1e-8)
                 {
@@ -1406,7 +1430,6 @@ void EstimateDirectLightingSplitWithBSDF(
                     float3 envTransmission = TraceShadowTransmission(pixel, envShadow, false, false, envShadowSeed, transmittedWi, sourceAirOrigin);
                     if (Max3(envTransmission) > 1e-6)
                     {
-                        float envBsdfPdf = BSDF_PDF(surface, frame, set, wo, envDir, BXDF_FLAG_ALL);
                         float envMis = PowerHeuristic(envPdf, envBsdfPdf);
                         float3 envBase = envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
                         surfaceContribution += envSurfaceF * envBase;

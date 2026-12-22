@@ -97,7 +97,7 @@ Material:
     - _OpenPbrFuzzWeight: 0
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 0
-    - _OpenPbrSpecularIOR: 1.102
+    - _OpenPbrSpecularIOR: 1.47
     - _OpenPbrSpecularRoughness: 0.964
     - _OpenPbrSpecularRoughnessAnisotropy: 0
     - _OpenPbrSpecularWeight: 1

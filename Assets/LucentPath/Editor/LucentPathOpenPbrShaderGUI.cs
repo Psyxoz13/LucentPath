@@ -23,6 +23,8 @@ namespace LucentPath.EditorUi.Materials
         private MaterialProperty _transmissionWeight;
         private MaterialProperty _transmissionColor;
         private MaterialProperty _subsurfaceWeight;
+        private MaterialProperty _subsurfaceUseBaseMap;
+        private MaterialProperty _subsurfaceMap;
         private MaterialProperty _subsurfaceColor;
         private MaterialProperty _subsurfaceRadius;
         private MaterialProperty _subsurfaceRadiusScale;
@@ -46,6 +48,7 @@ namespace LucentPath.EditorUi.Materials
         private MaterialProperty _geometryThinWalled;
         private MaterialProperty _bumpMap;
         private MaterialProperty _bumpScale;
+        private MaterialProperty _coverageMap;
         private MaterialProperty _alphaClip;
         private MaterialProperty _cutoff;
         private MaterialProperty _cull;
@@ -78,6 +81,19 @@ namespace LucentPath.EditorUi.Materials
             "Emission Map",
             "Texture multiplier for OpenPBR emission_color and emission_luminance.");
 
+        public override void ValidateMaterial(Material material)
+        {
+            bool clip = material.GetFloat("_AlphaClip") > .5f;
+            bool partial = material.GetFloat("_OpenPbrGeometryOpacity") * material.GetColor("_BaseColor").a < 1f;
+            int queue = material.renderQueue;
+            if (clip && (queue < 2450 || queue > 2499))
+                material.renderQueue = 2450;
+            else if (!clip && partial && (queue < 2501 || queue > 3500))
+                material.renderQueue = 3000;
+            else if (!clip && !partial && (queue == 2450 || queue == 3000))
+                material.renderQueue = -1;
+        }
+
         public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
         {
             _materialEditor = materialEditor;
@@ -106,7 +122,7 @@ namespace LucentPath.EditorUi.Materials
                     DrawCard("Base", "Base layer weight, color, diffuse roughness, and metalness.", DrawBaseCard);
                     DrawCard("Specular", "Dielectric interface and metal Fresnel controls shared by the OpenPBR base.", DrawSpecularCard);
                     DrawCard("Transmission", "RGB-supported OpenPBR transmission controls.", DrawTransmissionCard);
-                    DrawCard("Subsurface", "Random-walk subsurface controls mapped from OpenPBR parameters.", DrawSubsurfaceCard);
+                    DrawCard("Subsurface", "Thin-walled translucency or diffusion scattering in solid surfaces.", DrawSubsurfaceCard);
                     DrawCard("Fuzz", "OpenPBR fuzz layer implemented with the renderer's sheen lobe.", DrawFuzzCard);
                     DrawCard("Coat", "Top dielectric coat layer with color, roughness, IOR, anisotropy, and darkening.", DrawCoatCard);
                     DrawCard("Thin Film", "RGB thin-film modulation applied to supported reflection lobes.", DrawThinFilmCard);
@@ -188,11 +204,20 @@ namespace LucentPath.EditorUi.Materials
         private void DrawSubsurfaceCard()
         {
             DrawProperty(_subsurfaceWeight);
+            DrawProperty(_subsurfaceUseBaseMap, new GUIContent("Use Base Map for Subsurface", "Multiply Subsurface Color by the Base Map RGB without the Base Color tint."));
+            if (_subsurfaceMap != null)
+                _chrome.DrawTexturePropertySingleLine(_materialEditor, new GUIContent("Subsurface Map", "Optional RGB multiplier using Base Map UVs. Disable Use Base Map for Subsurface for independent color."), _subsurfaceMap);
             DrawProperty(_subsurfaceColor);
-            DrawProperty(_subsurfaceRadius);
-            DrawProperty(_subsurfaceRadiusScale);
+            bool thinWalled = _geometryThinWalled != null && !_geometryThinWalled.hasMixedValue && _geometryThinWalled.floatValue > .5f;
+            if (!thinWalled)
+            {
+                DrawProperty(_subsurfaceRadius);
+                DrawProperty(_subsurfaceRadiusScale);
+            }
             DrawProperty(_subsurfaceAnisotropy);
-            _chrome.DrawNote("Subsurface requires pipeline Subsurface Scattering to be enabled.");
+            _chrome.DrawNote(thinWalled
+                ? "Positive anisotropy sends more light through the sheet. Radius is unused."
+                : "Solid surfaces require Subsurface Scattering in the pipeline.");
         }
 
         private void DrawFuzzCard()
@@ -239,6 +264,8 @@ namespace LucentPath.EditorUi.Materials
             if (IsEnabled(_alphaClip))
             {
                 EditorGUI.indentLevel++;
+                if (_coverageMap != null)
+                    _chrome.DrawTexturePropertySingleLine(_materialEditor, new GUIContent("Cutout Mask (R)"), _coverageMap);
                 DrawProperty(_cutoff);
                 EditorGUI.indentLevel--;
             }
@@ -334,6 +361,8 @@ namespace LucentPath.EditorUi.Materials
             _transmissionWeight = Find("_OpenPbrTransmissionWeight", properties);
             _transmissionColor = Find("_OpenPbrTransmissionColor", properties);
             _subsurfaceWeight = Find("_OpenPbrSubsurfaceWeight", properties);
+            _subsurfaceMap = Find("_OpenPbrSubsurfaceMap", properties);
+            _subsurfaceUseBaseMap = Find("_OpenPbrSubsurfaceUseBaseMap", properties);
             _subsurfaceColor = Find("_OpenPbrSubsurfaceColor", properties);
             _subsurfaceRadius = Find("_OpenPbrSubsurfaceRadius", properties);
             _subsurfaceRadiusScale = Find("_OpenPbrSubsurfaceRadiusScale", properties);
@@ -357,6 +386,7 @@ namespace LucentPath.EditorUi.Materials
             _geometryThinWalled = Find("_OpenPbrGeometryThinWalled", properties);
             _bumpMap = Find("_BumpMap", properties);
             _bumpScale = Find("_BumpScale", properties);
+            _coverageMap = Find("_CoverageMap", properties);
             _alphaClip = Find("_AlphaClip", properties);
             _cutoff = Find("_Cutoff", properties);
             _cull = Find("_Cull", properties);

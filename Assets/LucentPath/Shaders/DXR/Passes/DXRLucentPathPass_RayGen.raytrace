@@ -366,7 +366,7 @@ void DxrStorePrimaryReflectionGuide(uint2 pixel, Ray guideRay, SurfaceData guide
     if (_ReflectionHitDistance[pixel] > 0.0)
         return;
 
-    if (!BSDFHasReflectionSignal(BuildBSDF(guideSurface)))
+    if (!SurfaceHasReflectionSignal(guideSurface))
         return;
 
     PathState guideState = CreateInactivePathState();
@@ -926,8 +926,6 @@ void DxrResolvePath(uint2 pixelIndex, uint pathIndex, inout PathState state, Ray
     if (hit.didHit != 0u)
     {
         WriteMaterialCache(surfaceHit, GetRayPayloadGeometryIndex(payload));
-        if (shadeThisFrame)
-            _HitGBuffer[pathIndex] = PackStoredHit(surfaceHit);
         surface = GetSurface(surfaceHit, ray);
     }
 
@@ -960,9 +958,8 @@ void DxrResolvePath(uint2 pixelIndex, uint pathIndex, inout PathState state, Ray
     AppendEmissiveSurfel(surface, surfaceHit.instanceId);
     if (state.depth == 0u)
     {
-        BSDF primaryBsdf = BuildBSDF(surface);
-        bool primaryHasTransmission = BSDFHasTransmissionSignal(primaryBsdf);
-        SetPrimaryReflectionSurface(state, BSDFHasReflectionSignal(primaryBsdf), SurfaceGuideRoughness(surface));
+        bool primaryHasTransmission = SurfaceHasTransmissionSignal(surface);
+        SetPrimaryReflectionSurface(state, SurfaceHasReflectionSignal(surface), SurfaceGuideRoughness(surface));
         SetPrimaryTransmissionSurface(state, primaryHasTransmission);
         state.maxBouncesForPath = (uint)max(SelectPathBounceBudget(surface, primaryHasTransmission), 1);
         DxrApplyPrimaryReflectionSkySplit(pixelIndex, ray, surface, state);
@@ -977,11 +974,11 @@ void DxrResolvePath(uint2 pixelIndex, uint pathIndex, inout PathState state, Ray
     uint historyVersion = 0u;
     ResolveSurfaceTerminal(pixelIndex, ray, surface, stableId, historyVersion, GetSurfaceHitFlags(surfaceHit), state);
 
-    if (state.depth >= state.maxBouncesForPath)
+    if (!shadeThisFrame || state.depth >= state.maxBouncesForPath)
         SetPathActive(state, false);
 
-    if (!shadeThisFrame)
-        SetPathActive(state, false);
+    if (IsPathActive(state))
+        _HitGBuffer[pathIndex] = PackShadingHit(surfaceHit, surface, pixelIndex, state.depth);
 }
 
 void DxrResolveRearReflectionExit(uint2 pixel, uint pathIndex, SurfaceData surface, inout PathState state)
@@ -1054,7 +1051,6 @@ void DxrTraceAndResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState 
     if (hit.didHit != 0u)
     {
         WriteMaterialCache(surfaceHit, GetRayPayloadGeometryIndex(payload));
-        _HitGBuffer[pathIndex] = PackStoredHit(surfaceHit);
     }
 
     if (hit.didHit != 0u)
@@ -1078,6 +1074,9 @@ void DxrTraceAndResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState 
 
     if (state.depth >= state.maxBouncesForPath)
         SetPathActive(state, false);
+
+    if (IsPathActive(state))
+        _HitGBuffer[pathIndex] = PackShadingHit(surfaceHit, surface, pixelIndex, state.depth);
 }
 
 void StartDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPayload payload, inout PathState state)
@@ -1099,7 +1098,7 @@ void StartDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPayload 
 
     state.maxBouncesForPath = (uint)max(SelectPathBounceBudget(surface, true), 1);
     SetPathActive(state, true);
-    LightAdvanceBody(pixelIndex, state, hit, surfaceHit);
+    LightAdvanceBody(pixelIndex, state, hit, surfaceHit, 0u, false);
     if (IsPathActive(state) == false)
     {
         return;
@@ -1154,7 +1153,7 @@ void StartSecondDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPa
 
     state.maxBouncesForPath = (uint)max(SelectPathBounceBudget(surface, true), 1);
     SetPathActive(state, true);
-    LightAdvanceBody(pixelIndex, state, hit, surfaceHit);
+    LightAdvanceBody(pixelIndex, state, hit, surfaceHit, 0u, false);
     if (IsPathActive(state) == false)
     {
         return;
@@ -1284,6 +1283,31 @@ void RayGenSecondDeltaReflectionPlane()
     RayPayload payload = LoadPrimaryPayload(DxrUseCachedPrimary() ? pathIndex : slot);
     StartSecondDeltaReflectionPlanePath(pixelIndex, pathIndex, payload, state);
     StorePathState(pathIndex, state);
+}
+
+[shader("raygeneration")]
+void RayGenCoverageLighting()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    uint pathIndex;
+    if (_UseCompactPaths != 0)
+    {
+        pathIndex = _ActivePathIndices[pixel.x];
+        pixel = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
+    }
+    else
+    {
+        pathIndex = GetPathIndex(pixel);
+        if (!HasActivePath(pathIndex))
+            return;
+    }
+
+    PathState state = UnpackPathState(_PathStates[pathIndex]);
+    GpuSurfaceHit surfaceHit = UnpackStoredHit(_HitGBuffer[pathIndex]);
+    Hit hit = CreateEmptyHit();
+    hit.didHit = 1u;
+    hit.t = surfaceHit.t;
+    LightAdvanceBody(pixel, state, hit, surfaceHit, 0u, true);
 }
 
 [shader("raygeneration")]

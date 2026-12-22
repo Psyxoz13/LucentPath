@@ -139,7 +139,7 @@ namespace LucentPath.EditorUi.Materials
                 source.Roughness = ResolveRoughness(material);
                 source.Opacity = ResolveOpacity(material, source.BaseColor);
                 source.IsThinWalled = source.Opacity < .999f || GetFloat(material, 0f, "_OpenPbrGeometryThinWalled") > .5f;
-                source.IsAlphaClip = ResolveAlphaClip(material, source);
+                source.IsAlphaClip = ResolveAlphaClip(material);
 
                 ResolveEmission(material, source);
 
@@ -190,7 +190,7 @@ namespace LucentPath.EditorUi.Materials
                 return opacity;
             }
 
-            private static bool ResolveAlphaClip(Material material, SourceMaterial source)
+            private static bool ResolveAlphaClip(Material material)
             {
                 if (GetFloat(material, 0f, "_AlphaClip", "_AlphaTest", "_EnableAlphaClip") > .5f)
                 {
@@ -202,7 +202,7 @@ namespace LucentPath.EditorUi.Materials
                     return true;
                 }
 
-                return source.Cutoff > 0f && source.Cutoff < .999f && source.Opacity < .999f;
+                return false;
             }
 
             private static void ResolveEmission(Material material, SourceMaterial source)
@@ -317,7 +317,7 @@ namespace LucentPath.EditorUi.Materials
 
             SetTexture(material, "_BaseMap", source.BaseMap);
             SetTextureScaleOffset(material, "_BaseMap", source.BaseMapScale, source.BaseMapOffset);
-            SetColor(material, "_BaseColor", source.BaseColor);
+            SetColor(material, "_BaseColor", new Color(source.BaseColor.r, source.BaseColor.g, source.BaseColor.b, 1f));
 
             SetTexture(material, "_MetallicRoughnessMap", source.MaterialMap);
             SetFloat(material, "_OpenPbrBaseWeight", 1f);
@@ -353,7 +353,7 @@ namespace LucentPath.EditorUi.Materials
 
             material.enableInstancing = source.IsInstancingEnabled;
             material.doubleSidedGI = source.IsDoubleSidedGI;
-            material.renderQueue = source.RenderQueue;
+            material.renderQueue = source.IsAlphaClip ? 2450 : source.Opacity < 1f ? 3000 : source.RenderQueue;
 
             EditorUtility.SetDirty(material);
         }

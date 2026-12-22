@@ -73,12 +73,13 @@ void CSShadeNee(uint3 id : SV_DispatchThreadID)
 
     PathState state = UnpackPathState(_PathStates[pathIndex]);
 
-    GpuSurfaceHit surfaceHit = UnpackStoredHit(_HitGBuffer[pathIndex]);
+    GpuStoredHit stored = _HitGBuffer[pathIndex];
+    GpuSurfaceHit surfaceHit = UnpackStoredHit(stored);
     Hit hit = CreateEmptyHit();
     hit.didHit = 1u;
     hit.t = surfaceHit.t;
 
-    LightAdvanceBody(pixel, state, hit, surfaceHit);
+    LightAdvanceBody(pixel, state, hit, surfaceHit, stored.reserved, false);
 }
 
 #else
@@ -95,12 +96,13 @@ void CSShadeAdvance(uint3 id : SV_DispatchThreadID)
 
     PathState state = UnpackPathState(_PathStates[pathIndex]);
 
-    GpuSurfaceHit surfaceHit = UnpackStoredHit(_HitGBuffer[pathIndex]);
+    GpuStoredHit stored = _HitGBuffer[pathIndex];
+    GpuSurfaceHit surfaceHit = UnpackStoredHit(stored);
     Hit hit = CreateEmptyHit();
     hit.didHit = 1u;
     hit.t = surfaceHit.t;
 
-    LightAdvanceBody(pixel, state, hit, surfaceHit);
+    LightAdvanceBody(pixel, state, hit, surfaceHit, stored.reserved, false);
     StorePathState(pathIndex, state);
 }
 #endif

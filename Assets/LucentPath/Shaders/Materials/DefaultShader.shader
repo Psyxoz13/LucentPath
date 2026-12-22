@@ -20,6 +20,8 @@ Shader "Path Tracing RP/Default"
         _OpenPbrTransmissionColor("Transmission Color", Color) = (1,1,1,1)
 
         _OpenPbrSubsurfaceWeight("Subsurface Weight", Range(0,1)) = 0
+        [NoScaleOffset] _OpenPbrSubsurfaceMap("Subsurface Map", 2D) = "white" {}
+        [ToggleUI] _OpenPbrSubsurfaceUseBaseMap("Use Base Map for Subsurface", Float) = 0
         _OpenPbrSubsurfaceColor("Subsurface Color", Color) = (0.8,0.8,0.8,1)
         _OpenPbrSubsurfaceRadius("Subsurface Radius (mm)", Vector) = (1,0.5,0.25,0)
         _OpenPbrSubsurfaceRadiusScale("Subsurface Radius Scale", Range(0.001,10)) = 1
@@ -51,6 +53,7 @@ Shader "Path Tracing RP/Default"
 
         [NoScaleOffset]_BumpMap("Normal Map", 2D) = "bump" {}
         _BumpScale("Normal Scale", Range(0,2)) = 1
+        [NoScaleOffset]_CoverageMap("Cutout Mask (R)", 2D) = "white" {}
         [Toggle]_AlphaClip("Alpha Clip", Float) = 0
         _Cutoff("Cutoff", Range(0,1)) = 0.5
         [Enum(Off,0,Front,1,Back,2)] _Cull("Cull", Float) = 2
@@ -60,6 +63,7 @@ Shader "Path Tracing RP/Default"
     HLSLINCLUDE
     #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+    TEXTURE2D(_CoverageMap);
     TEXTURE2D(_BaseMap);
     SAMPLER(sampler_BaseMap);
     TEXTURE2D(_MetallicRoughnessMap);
@@ -118,6 +122,7 @@ Shader "Path Tracing RP/Default"
         float _Cutoff;
         float _Cull;
         int _LucentMaterialIndex;
+        float _OpenPbrSubsurfaceUseBaseMap;
     CBUFFER_END
 
     struct Attributes
@@ -182,7 +187,7 @@ Shader "Path Tracing RP/Default"
         float4 baseColor = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv) * _BaseColor;
         float alpha = saturate(baseColor.a * _OpenPbrGeometryOpacity);
         if (_AlphaClip > 0.5)
-            clip(alpha - _Cutoff);
+            clip(alpha * SAMPLE_TEXTURE2D(_CoverageMap, sampler_BaseMap, uv).r - _Cutoff);
 
         float4 materialSample = SAMPLE_TEXTURE2D(_MetallicRoughnessMap, sampler_MetallicRoughnessMap, uv);
         float metalness = saturate(_OpenPbrBaseMetalness * materialSample.r);
@@ -227,7 +232,8 @@ Shader "Path Tracing RP/Default"
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex Vert
-            #pragma fragment FragForward            ENDHLSL
+            #pragma fragment FragForward
+            ENDHLSL
         }
 
         Pass

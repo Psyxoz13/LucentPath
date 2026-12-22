@@ -20,6 +20,11 @@ namespace LucentPath.EditorUi.RendererSettings
             AddFloatField(parent, "Direct Intensity", () => pathTracingSettings.DirectIntensity, value => pathTracingSettings.DirectIntensity = value,
                 "Multiplier applied to direct lighting contribution.");
 
+            AddToggleField(parent, "Alpha-Tested Shadows",
+                () => pathTracingSettings.IsAlphaTestedShadowTracing,
+                value => pathTracingSettings.IsAlphaTestedShadowTracing = value,
+                "Use DXR any-hit for masked shadows across the scene. This can significantly increase GPU time. Off keeps compute lighting and skips non-opaque shadow blockers.");
+
             AddIntSliderField(parent, "Light NEE RIS Candidates",
                 () => pathTracingSettings.LightNeeRisCandidates, value => pathTracingSettings.LightNeeRisCandidates = value, 1, 32,
                 "Resampled Importance Sampling (Talbot 2005) for analytic-light next-event estimation. With value M>1, draws M candidate (light, point) samples from the light-selection PMF and the per-light area sampling, weights each by the full product target (BSDF x cos x light-radiance x MIS), and resamples one to trace a single shadow ray. This approximately importance-samples the BSDF x light product per shading point, which the point-independent light PMF alone does not, sharply cutting fireflies from many-light scenes and from large/close area lights. Unbiased and white-noise (no reservoir reuse, not ReSTIR); converges to the exact result. Cost is M candidate evaluations per vertex (no extra rays). 1 = off (single-sample light NEE). Try 8-16.");

@@ -20,18 +20,22 @@ struct RandomWalkResult
 
 #if defined(LUCENT_DXR_ONLY)
 #if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
-bool RandomWalkTraceMedium(float3 origin, float3 direction, float maxDistance, uint entryInstanceId, out float hitDistance)
+bool RandomWalkTraceMedium(float3 origin, float3 direction, float maxDistance, uint entryInstanceId, out float hitDistance, out float3 hitNormal)
 {
     hitDistance = maxDistance;
+    hitNormal = -direction;
 
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = direction;
     ray.TMin = max(_SurfaceBias, EPSILON);
     ray.TMax = max(maxDistance, EPSILON);
+    if (ray.TMax <= ray.TMin)
+        return false;
 
     RayPayload payload;
     InitRayPayloadMiss(payload, ray.TMax, 1u);
+    payload.g6 |= LUCENT_PAYLOAD_SSS;
 
     TraceRay(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, 0, 1, 0, ray, payload);
 
@@ -43,43 +47,10 @@ bool RandomWalkTraceMedium(float3 origin, float3 direction, float maxDistance, u
         return false;
 
     hitDistance = GetRayPayloadHitDistance(payload);
-    return true;
-}
-#else
-bool RandomWalkTraceMedium(float3 origin, float3 direction, float maxDistance, uint entryInstanceId, out float hitDistance)
-{
-    hitDistance = maxDistance;
-
-    RayDesc ray;
-    ray.Origin = origin;
-    ray.Direction = direction;
-    ray.TMin = max(_SurfaceBias, EPSILON);
-    ray.TMax = max(maxDistance, EPSILON);
-
-    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rayQuery;
-    rayQuery.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, ray);
-    while (rayQuery.Proceed())
-    {
-        if (rayQuery.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
-            rayQuery.CommitNonOpaqueTriangleHit();
-    }
-    if (rayQuery.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
-        return false;
-
-    uint hitInstanceId = rayQuery.CommittedInstanceID();
-    if (hitInstanceId != entryInstanceId)
-        return false;
-
-    hitDistance = rayQuery.CommittedRayT();
+    hitNormal = _LucentUnpackOct32(payload.g2);
     return true;
 }
 #endif
-#else
-bool RandomWalkTraceMedium(float3 origin, float3 direction, float maxDistance, uint entryInstanceId, out float hitDistance)
-{
-    hitDistance = maxDistance;
-    return false;
-}
 #endif
 
 RandomWalkResult CreateEmptyRandomWalkResult(float3 entryPosition, float3 entryDirection)
@@ -103,6 +74,7 @@ bool ExecuteThinSubsurfaceBtdf(
     uint entryInstanceId,
     float maxProbeDistance,
     float2 exitDirectionSample,
+    inout uint2 probe,
     out RandomWalkResult result)
 {
     float3 direction = SafeNormalize(entryDirection, float3(0.0, -1.0, 0.0));
@@ -113,22 +85,27 @@ bool ExecuteThinSubsurfaceBtdf(
 #else
 
     float thinLimit = max(ThinSubsurfaceDistanceLimit(medium), EPSILON);
-    float probeDistance = max(maxProbeDistance, thinLimit);
+    float probeDistance = min(maxProbeDistance, thinLimit);
     float hitDistance;
-    bool hit = RandomWalkTraceMedium(entryPosition, direction, probeDistance, entryInstanceId, hitDistance);
-    if (hit && hitDistance > thinLimit)
+    float3 exitNormal;
+#if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+    if (!RandomWalkTraceMedium(entryPosition, direction, probeDistance, entryInstanceId, hitDistance, exitNormal))
         return false;
-
-    float thickness = hit ? hitDistance : 0.0;
+    exitNormal = -exitNormal;
+    probe = uint2(asuint(-hitDistance), _LucentPackOct32(exitNormal));
+#else
+    hitDistance = -asfloat(probe.x);
+    exitNormal = _LucentUnpackOct32(probe.y);
+    if (hitDistance <= 0.0)
+        return false;
+#endif
+    float thickness = hitDistance;
     float3 transmittance = EvaluateThinSubsurfaceTransmission(medium, thickness);
     if (Max3(transmittance) <= 1e-6)
         return false;
 
-    float exitOffsetDistance = hit ? hitDistance : EPSILON;
-    float3 exitNormal = SafeNormalize(direction, float3(0.0, 1.0, 0.0));
-
     result.exited = true;
-    result.exitPosition = entryPosition + direction * max(exitOffsetDistance, EPSILON);
+    result.exitPosition = entryPosition + direction * hitDistance;
     result.exitNormal = exitNormal;
     result.exitDirection = SampleCosineHemisphere(exitNormal, exitDirectionSample);
     result.throughput = transmittance;
@@ -145,7 +122,8 @@ RandomWalkResult ExecuteDiffusionSss(
     float3 entryPosition,
     float3 entryGeomNormal,
     uint entryInstanceId,
-    inout uint rngState)
+    inout uint rngState,
+    inout uint2 probe)
 {
     RandomWalkResult result = CreateEmptyRandomWalkResult(entryPosition, entryGeomNormal);
 
@@ -187,7 +165,15 @@ RandomWalkResult ExecuteDiffusionSss(
     float probeLength = 2.0 * probeHalf;
 
     float hitDistance;
-    bool hit = RandomWalkTraceMedium(probeOrigin, probeDir, probeLength, entryInstanceId, hitDistance);
+    float3 exitNormal;
+#if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+    bool hit = RandomWalkTraceMedium(probeOrigin, probeDir, probeLength, entryInstanceId, hitDistance, exitNormal);
+    probe = hit ? uint2(asuint(hitDistance), _LucentPackOct32(exitNormal)) : uint2(0u, 0u);
+#else
+    hitDistance = asfloat(probe.x);
+    exitNormal = _LucentUnpackOct32(probe.y);
+    bool hit = hitDistance > 0.0;
+#endif
     if (!hit)
     {
         result.throughput = float3(0.0, 0.0, 0.0);
@@ -214,8 +200,8 @@ RandomWalkResult ExecuteDiffusionSss(
 
     result.exited = true;
     result.exitPosition = probeOrigin + probeDir * hitDistance;
-    result.exitNormal = axisN;
-    result.exitDirection = SampleCosineHemisphere(axisN, exitDirSample);
+    result.exitNormal = exitNormal;
+    result.exitDirection = SampleCosineHemisphere(exitNormal, exitDirSample);
     result.throughput = throughput;
     result.stepCount = 1u;
     result.traveledDistance = radius;

@@ -76,9 +76,9 @@ Material:
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 0
     m_Colors:
-    - _BaseColor: {r: 0.749, g: 0.732, b: 0.684, a: 1}
+    - _BaseColor: {r: 0.888569, g: 0.870495, b: 0.841321, a: 1}
     - _EmissionColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OpenPbrSpecularColor: {r: 0.802, g: 0.814, b: 0.836, a: 1}
+    - _OpenPbrSpecularColor: {r: 0.902167, g: 0.913961, b: 0.925906, a: 1}
     - _OpenPbrTransmissionColor: {r: 1, g: 1, b: 1, a: 1}
     - _OpenPbrSubsurfaceColor: {r: 0.8, g: 0.8, b: 0.8, a: 1}
     - _OpenPbrSubsurfaceRadius: {r: 1, g: 0.5, b: 0.25, a: 1}

@@ -3,6 +3,9 @@
 
 #include "Assets/LucentPath/Shaders/LucentPathSurfaceHit.hlsl"
 
+#define LUCENT_PAYLOAD_DISTANCE_ONLY (1u << 28u)
+#define LUCENT_PAYLOAD_SHADOW (1u << 29u)
+#define LUCENT_PAYLOAD_SSS (1u << 30u)
 #define LUCENT_PAYLOAD_TWO_PI 6.28318530717958647692
 
 void LucentPayloadBuildBasis(float3 n, out float3 t, out float3 b)
@@ -113,7 +116,9 @@ void PackHitPayload(inout RayPayload payload, GpuSurfaceHit hit)
     float azimuth = atan2(dot(tangent, basisB), dot(tangent, basisT));
     uint azimuth16 = uint(saturate(azimuth / LUCENT_PAYLOAD_TWO_PI + 0.5) * 65535.0 + 0.5);
 
-    uint alpha8 = uint(saturate(alpha) * 255.0 + 0.5);
+    uint alpha8 = materialModel == LUCENT_HIT_MATERIAL_OPENPBR
+        ? (asuint(hit.positionPacked.w) >> 16u) & 255u
+        : uint(saturate(alpha) * 255.0 + 0.5);
     uint signBit = tangentSign < 0.0 ? 1u : 0u;
 
     payload.g0 = asuint(hit.t);
@@ -179,7 +184,10 @@ GpuSurfaceHit UnpackHitPayload(RayPayload payload, float3 rayOrigin, float3 rayD
     hit.uv = uv;
     hit.prevPosition = prevPosition;
     SetSurfaceHitFlagsMaterial(hit, flags, materialModel);
-    SetSurfaceHitPositionAndAlphaTangentSign(hit, position, alpha, tangentSign);
+    bool openPbr = materialModel == LUCENT_HIT_MATERIAL_OPENPBR;
+    SetSurfaceHitPositionAndAlphaTangentSign(hit, position, openPbr ? 1.0 : alpha, tangentSign);
+    if (openPbr)
+        hit.positionPacked.w = asfloat(asuint(hit.positionPacked.w) | ((payload.g6 & 255u) << 16u));
     SetSurfaceHitNormalsRoughAnisoTangent(hit, shadingNormal, 0.0, 0.0, geomNormal, tangent);
     return hit;
 }

@@ -97,8 +97,8 @@ Material:
     - _OpenPbrFuzzWeight: 0
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 0
-    - _OpenPbrSpecularIOR: 1.5
-    - _OpenPbrSpecularRoughness: 0.40000004
+    - _OpenPbrSpecularIOR: 1.52
+    - _OpenPbrSpecularRoughness: 0.04
     - _OpenPbrSpecularRoughnessAnisotropy: 0
     - _OpenPbrSpecularWeight: 1
     - _OpenPbrSubsurfaceRadiusScale: 1
@@ -108,7 +108,7 @@ Material:
     - _OpenPbrThinFilmThickness: 0.5
     - _OpenPbrThinFilmWeight: 0
     - _OpenPbrTransmissionDepth: 1
-    - _OpenPbrTransmissionWeight: 0
+    - _OpenPbrTransmissionWeight: 1
     - _Parallax: 0.02
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1

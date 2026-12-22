@@ -9,6 +9,7 @@
 #define LUCENT_MATERIAL_ROW_FLAG_THIN_WALLED 4u
 #define LUCENT_MATERIAL_ROW_FLAG_ROUGHNESS_FLOOR 8u
 #define LUCENT_MATERIAL_ROW_FLAG_COMPLEX 16u
+#define LUCENT_MATERIAL_ROW_FLAG_SUBSURFACE_USE_BASE_MAP 32u
 
 struct GpuMaterialRow
 {
@@ -35,6 +36,7 @@ struct GpuMaterialRow
 
 StructuredBuffer<GpuMaterialRow> _LucentMaterialTable;
 int _LucentMaterialTableCount;
+float4 _LucentAtlasLogSizes;
 
 Texture2DArray<float4> _LucentBaseAtlas;
 SamplerState sampler_LucentBaseAtlas;
@@ -93,14 +95,26 @@ struct LucentResolvedMaterial
     uint   materialModel;
 };
 
-LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialModel, float2 uvRaw)
+LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialModel, float2 uvRaw, uint footprint)
 {
     float2 uvBase = uvRaw * row.baseMapST.xy + row.baseMapST.zw;
     float2 uvEmission = uvRaw * row.emissionMapST.xy + row.emissionMapST.zw;
 
-    float4 baseSample = _LucentBaseAtlas.SampleLevel(sampler_LucentBaseAtlas, float3(uvBase, (float)row.layersFlags.x), 0.0);
-    float4 materialSample = _LucentMaterialMapAtlas.SampleLevel(sampler_LucentMaterialMapAtlas, float3(uvBase, (float)row.layersFlags.y), 0.0);
-    float3 emissionSample = _LucentEmissionAtlas.SampleLevel(sampler_LucentEmissionAtlas, float3(uvEmission, (float)row.layersFlags.z), 0.0).rgb;
+    float logWidth = float(footprint) * (24.0 / 255.0) - 16.0;
+    float baseLod = logWidth + asfloat(row.modelReserved.y);
+    float emissionLod = logWidth + asfloat(row.modelReserved.z);
+    float4 baseSample = 1.0;
+    [branch]
+    if (row.layersFlags.x != 0u)
+        baseSample = _LucentBaseAtlas.SampleLevel(sampler_LucentBaseAtlas, float3(uvBase, (float)row.layersFlags.x), max(baseLod + _LucentAtlasLogSizes.x, 0.0));
+    float4 materialSample = 1.0;
+    [branch]
+    if (row.layersFlags.y != 0u)
+        materialSample = _LucentMaterialMapAtlas.SampleLevel(sampler_LucentMaterialMapAtlas, float3(uvBase, (float)row.layersFlags.y), max(baseLod + _LucentAtlasLogSizes.y, 0.0));
+    float3 emissionSample = 1.0;
+    [branch]
+    if (row.layersFlags.z != 0u)
+        emissionSample = _LucentEmissionAtlas.SampleLevel(sampler_LucentEmissionAtlas, float3(uvEmission, (float)row.layersFlags.z), max(emissionLod + _LucentAtlasLogSizes.z, 0.0)).rgb;
 
     uint rowFlags = row.layersFlags.w;
     bool openPbr = (rowFlags & LUCENT_MATERIAL_ROW_FLAG_OPENPBR) != 0u;
@@ -145,7 +159,15 @@ LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialMo
     m.thinFilmWeight = saturate(row.scalarsB.z);
     m.thinFilmThickness = max(row.conductorEtaThinFilmThickness.w, 0.0);
     m.thinFilmIor = ResolveMaterialIor(row.iors.z);
-    m.subsurfaceColor = saturate(row.subsurfaceColorWeight.rgb);
+    float3 subsurfaceColor = row.subsurfaceColorWeight.rgb;
+    if ((rowFlags & LUCENT_MATERIAL_ROW_FLAG_SUBSURFACE_USE_BASE_MAP) != 0u)
+    {
+        subsurfaceColor *= baseSample.rgb;
+    }
+    [branch]
+    if (row.modelReserved.w != 0u)
+        subsurfaceColor *= _LucentBaseAtlas.SampleLevel(sampler_LucentBaseAtlas, float3(uvBase, (float)row.modelReserved.w), max(baseLod + _LucentAtlasLogSizes.x, 0.0)).rgb;
+    m.subsurfaceColor = saturate(subsurfaceColor);
     m.subsurfaceWeight = saturate(row.subsurfaceColorWeight.w);
     m.subsurfaceRadius = SubsurfaceRadiusMmToSceneUnits(row.subsurfaceRadiusScale.rgb, row.subsurfaceRadiusScale.w);
     m.subsurfaceAnisotropy = clamp(row.iors.w, -0.99, 0.99);

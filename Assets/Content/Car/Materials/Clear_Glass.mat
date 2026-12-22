@@ -13,13 +13,11 @@ Material:
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
   m_InvalidKeywords:
-  - _ALPHACLIP_ON
-  - _ALPHAPREMULTIPLY_ON
   - _OPENPBRGEOMETRYTHINWALLED_ON
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
-  m_DoubleSidedGI: 0
-  m_CustomRenderQueue: 3000
+  m_DoubleSidedGI: 1
+  m_CustomRenderQueue: 2000
   stringTagMap: {}
   disabledShaderPasses: []
   m_LockedProperties: 
@@ -31,6 +29,10 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BumpMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CoverageMap:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
@@ -66,6 +68,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _OpenPbrSubsurfaceMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _ParallaxMap:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -73,9 +79,9 @@ Material:
     m_Ints:
     - _LucentMaterialIndex: 20
     m_Floats:
-    - _AlphaClip: 1
+    - _AlphaClip: 0
     - _BumpScale: 1
-    - _Cull: 2
+    - _Cull: 0
     - _Cutoff: 0.5
     - _DetailNormalMapScale: 1
     - _DstBlend: 10
@@ -98,20 +104,21 @@ Material:
     - _OpenPbrEmissionLuminance: 0
     - _OpenPbrFuzzRoughness: 0.5
     - _OpenPbrFuzzWeight: 0
-    - _OpenPbrGeometryOpacity: 0
+    - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 1
-    - _OpenPbrSpecularIOR: 1.5
-    - _OpenPbrSpecularRoughness: 0.5527864
+    - _OpenPbrSpecularIOR: 1.52
+    - _OpenPbrSpecularRoughness: 0.025
     - _OpenPbrSpecularRoughnessAnisotropy: 0
     - _OpenPbrSpecularWeight: 1
     - _OpenPbrSubsurfaceRadiusScale: 1
     - _OpenPbrSubsurfaceScatterAnisotropy: 0
+    - _OpenPbrSubsurfaceUseBaseMap: 0
     - _OpenPbrSubsurfaceWeight: 0
     - _OpenPbrThinFilmIOR: 1.4
     - _OpenPbrThinFilmThickness: 0.5
     - _OpenPbrThinFilmWeight: 0
     - _OpenPbrTransmissionDepth: 1
-    - _OpenPbrTransmissionWeight: 0
+    - _OpenPbrTransmissionWeight: 1
     - _Parallax: 0.02
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1
@@ -119,7 +126,7 @@ Material:
     - _UVSec: 0
     - _ZWrite: 0
     m_Colors:
-    - _BaseColor: {r: 1, g: 1, b: 1, a: 0}
+    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _Color: {r: 1, g: 1, b: 1, a: 0}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _OpenPbrCoatColor: {r: 1, g: 1, b: 1, a: 1}

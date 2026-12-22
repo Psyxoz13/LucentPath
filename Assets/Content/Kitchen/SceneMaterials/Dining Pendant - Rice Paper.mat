@@ -32,6 +32,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _CoverageMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _DetailAlbedoMap:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -64,6 +68,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _OpenPbrSubsurfaceMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _ParallaxMap:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -73,7 +81,7 @@ Material:
     m_Floats:
     - _AlphaClip: 0
     - _BumpScale: 0.34
-    - _Cull: 2
+    - _Cull: 0
     - _Cutoff: 0.5
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
@@ -99,12 +107,13 @@ Material:
     - _OpenPbrGeometryOpacity: 1
     - _OpenPbrGeometryThinWalled: 1
     - _OpenPbrSpecularIOR: 1.46
-    - _OpenPbrSpecularRoughness: 0.82
+    - _OpenPbrSpecularRoughness: 0.8
     - _OpenPbrSpecularRoughnessAnisotropy: 0
-    - _OpenPbrSpecularWeight: 0.42
+    - _OpenPbrSpecularWeight: 0.46
     - _OpenPbrSubsurfaceRadiusScale: 1
     - _OpenPbrSubsurfaceScatterAnisotropy: -0.18
-    - _OpenPbrSubsurfaceWeight: 0
+    - _OpenPbrSubsurfaceUseBaseMap: 0
+    - _OpenPbrSubsurfaceWeight: 0.46
     - _OpenPbrThinFilmIOR: 1.4
     - _OpenPbrThinFilmThickness: 0.5
     - _OpenPbrThinFilmWeight: 0
