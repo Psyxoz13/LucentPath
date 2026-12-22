@@ -411,7 +411,7 @@ float4 LoadCurrentGuide1(uint guideKind, int2 pixel)
 float4 LoadCurrentGuide2(uint guideKind, int2 pixel)
 {
     if (guideKind == SIGNAL_GUIDE_SHADOW)
-        return _ShadowGuide2.Load(int3(pixel, 0));
+        return float4(_ShadowGuide2.Load(int3(pixel, 0)).x, 0.0, 0.0, 0.0);
     if (guideKind == SIGNAL_GUIDE_REFLECTION)
         return _ReflectionGuide2.Load(int3(pixel, 0));
     if (guideKind == SIGNAL_GUIDE_TRANSMISSION)
@@ -718,7 +718,7 @@ float4 LoadPrevGuide1(uint guideKind, int2 pixel)
 float4 LoadPrevGuide2(uint guideKind, int2 pixel)
 {
     if (guideKind == SIGNAL_GUIDE_SHADOW)
-        return _PrevShadowGuide2.Load(int3(pixel, 0));
+        return float4(_PrevShadowGuide2.Load(int3(pixel, 0)).x, 0.0, 0.0, 0.0);
     if (guideKind == SIGNAL_GUIDE_REFLECTION)
         return _PrevReflectionGuide2.Load(int3(pixel, 0));
     if (guideKind == SIGNAL_GUIDE_TRANSMISSION)

@@ -83,6 +83,7 @@ void CSFinalizeSecondaryArgs(uint3 id : SV_DispatchThreadID)
 #endif
 
 #if defined(LUCENT_PATH_KERNEL_BUILD_LIGHTING_ALIASES)
+Texture2D<float4> _ShadowGuide2;
 Texture2D<float4> _AliasSurfaceSignal;
 Texture2D<float4> _AliasReflectionSignal;
 Texture2D<float4> _AliasTransmissionSignal;
@@ -142,8 +143,8 @@ void LoadFireflyTile(uint2 group, uint lane)
             entry.z = _Guide1.Load(texel).z;
             if (entry.z >= 0.0)
             {
-                float3 diffuse = _AliasSurfaceSignal.Load(texel).rgb * _PrimaryDiffuseAlbedo.Load(texel).rgb;
-                float3 specular = _AliasReflectionSignal.Load(texel).rgb * _PrimarySpecularF0.Load(texel).rgb;
+                float3 diffuse = _AliasSurfaceSignal.Load(texel).rgb * max(_PrimaryDiffuseAlbedo.Load(texel).rgb, 0.01);
+                float3 specular = _AliasReflectionSignal.Load(texel).rgb * max(_PrimarySpecularF0.Load(texel).rgb, 0.04);
                 entry.xy = max(float2(dot(diffuse, FIREFLY_LUMA), dot(specular, FIREFLY_LUMA)), 0.0);
             }
         }
@@ -317,9 +318,9 @@ void CSBuildLightingAliases(
     float3 transmissionTint = _PrimaryTransmissionTint.Load(int3(pixel, 0)).rgb;
     float invSpp = rcp(max((float)_SamplesPerPixel, 1.0));
 
-    float3 diffuseDemod = diffuseAlbedo;
-    float3 specularDemod = specularF0;
-    float3 transmissionDemod = transmissionTint;
+    float3 diffuseDemod = max(diffuseAlbedo, 0.01);
+    float3 specularDemod = max(specularF0, 0.04);
+    float3 transmissionDemod = max(transmissionTint, 0.01);
 
     surface.rgb = surface.rgb * diffuseDemod;
     reflection.rgb = reflection.rgb * specularDemod;
@@ -332,6 +333,7 @@ void CSBuildLightingAliases(
         reflection.rgb *= scale.y;
     }
 
+    surface.rgb += _ShadowGuide2.Load(int3(pixel, 0)).yzw * invSpp;
     reflection.rgb += _FrameEmissionSum.Load(int3(pixel, 0)).rgb * invSpp;
 
     float indirectAlpha = max(reflection.a, transmission.a);
@@ -379,6 +381,7 @@ RWTexture2D<float4> _FrameSurfaceSignalSum;
 RWTexture2D<float4> _FrameReflectionSignalSum;
 RWTexture2D<float4> _FrameTransmissionSignalSum;
 RWTexture2D<float4> _FrameShadowSum;
+RWTexture2D<float4> _ShadowGuide2;
 Texture2D<float4> _Guide0;
 Texture2D<float4> _Guide1;
 Texture2D<float4> _Guide2;
@@ -437,6 +440,8 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
 
     float4 surfaceSum = 0.0;
     float4 sameSurfaceSum = 0.0;
+    float3 directSum = 0.0;
+    float3 sameSurfaceDirectSum = 0.0;
     float4 reflectionSum = 0.0;
     float4 transmissionSum = 0.0;
     float shadowSum = 0.0;
@@ -485,10 +490,13 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
 
                 float4 surfaceSample = _FrameSurfaceSignalSum[samplePixel] * weight;
                 float4 sampleShadowSums = _FrameShadowSum[samplePixel];
+                float3 directSample = _ShadowGuide2[samplePixel].yzw * weight;
+                directSum += directSample;
                 surfaceSum += surfaceSample;
                 if (sampleShadowSums.a >= 0.0)
                 {
                     sameSurfaceSum += surfaceSample;
+                    sameSurfaceDirectSum += directSample;
                     sameSurfaceWeight += weight;
                 }
                 int3 sampleAddress = int3(samplePixel, 0);
@@ -516,6 +524,7 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
 
     float invWeight = 1.0 / weightSum;
     bool hasUnmixedReconstruction = sameSurfaceWeight > 0.0;
+    _ShadowGuide2[pixel].yzw = hasUnmixedReconstruction ? sameSurfaceDirectSum / sameSurfaceWeight : directSum * invWeight;
     _FrameSurfaceSignalSum[pixel] = hasUnmixedReconstruction ? sameSurfaceSum / sameSurfaceWeight : surfaceSum * invWeight;
     if (reflectionWeight > 0.0)
         _FrameReflectionSignalSum[pixel] = reflectionSum / reflectionWeight;

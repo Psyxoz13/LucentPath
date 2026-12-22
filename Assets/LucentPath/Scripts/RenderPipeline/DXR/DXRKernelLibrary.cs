@@ -731,6 +731,7 @@ namespace LucentPath.Rendering
             var compute = _pipelineResources.BuildLightingAliases.Compute;
             var kernel = _pipelineResources.BuildLightingAliases.Kernel;
 
+            cmd.SetComputeTextureParam(compute, kernel, ShadowGuide2Property, state.ShadowSignal.Guide2.nameID);
             cmd.SetComputeTextureParam(compute, kernel, AliasSurfaceSignalProperty, surface.nameID);
             cmd.SetComputeTextureParam(compute, kernel, AliasReflectionSignalProperty, reflection.nameID);
             cmd.SetComputeTextureParam(compute, kernel, AliasTransmissionSignalProperty, transmission.nameID);
@@ -782,6 +783,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, FrameSurfaceSignalSumProperty, state.FrameSurfaceSignalSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameReflectionSignalSumProperty, state.FrameReflectionSignalSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameTransmissionSignalSumProperty, state.FrameTransmissionSignalSum.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, ShadowGuide2Property, state.ShadowSignal.Guide2.nameID);
             cmd.SetComputeTextureParam(compute, kernel, FrameShadowSumUavProperty, state.FrameShadowSum.nameID);
             cmd.SetComputeTextureParam(compute, kernel, Guide0Property, state.SurfaceSignal.Guide0.nameID);
             cmd.SetComputeTextureParam(compute, kernel, Guide1Property, state.SurfaceSignal.Guide1.nameID);

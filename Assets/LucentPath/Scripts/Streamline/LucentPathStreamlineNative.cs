@@ -89,6 +89,7 @@ namespace LucentPath.Streamline
 
             public static Matrix4x4Native From(Matrix4x4 m)
             {
+                m = m.transpose;
                 return new Matrix4x4Native
                 {
                     M00 = m.m00,

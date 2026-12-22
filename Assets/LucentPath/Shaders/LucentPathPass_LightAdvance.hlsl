@@ -183,6 +183,10 @@ GpuStoredHit PackShadingHit(GpuSurfaceHit hit, SurfaceData surface, uint2 pixel,
 }
 #endif
 
+#if !defined(LUCENT_PATH_SHADE_ADVANCE_ONLY)
+int _SeparateDistantLighting;
+#endif
+
 void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit surfaceHit, uint probeDistance, bool directOnly)
 {
     if (!IsPathActive(state) || state.depth >= state.maxBouncesForPath)
@@ -216,12 +220,16 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 
     if (!IsDeltaSurface(surface) && SelectableLobeCount(set) > 0u)
     {
+        bool separateDistant = _SeparateDistantLighting != 0 && _DistantLightCount == 1;
+        float3 distantLighting;
         if (state.depth == 0u && signalKind == PATH_SIGNAL_SURFACE)
         {
             float3 surfaceContribution;
             float3 reflectionContribution;
             float3 transmissionContribution;
-            EstimateDirectLightingSplitWithBSDF(pixel, surface, frame, set, wo, pathSample, state.depth, surfaceContribution, reflectionContribution, transmissionContribution);
+            EstimateDirectLightingSplitWithBSDF(pixel, surface, frame, set, wo, pathSample, state.depth, separateDistant, distantLighting, surfaceContribution, reflectionContribution, transmissionContribution);
+            if (separateDistant)
+                _ShadowGuide2[pixel].yzw += state.throughput * distantLighting;
             AccumulateFrameSurfaceSignal(pixel, state.throughput * surfaceContribution, state.depth);
             AccumulateFrameReflectionSignal(pixel, state, state.throughput * reflectionContribution);
             AccumulateFrameTransmissionSignal(pixel, state, state.throughput * transmissionContribution);
@@ -229,7 +237,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
             if (_RadianceCacheEnabled != 0 && state.depth >= (uint)_RadianceCacheMinDepth)
             {
                 SpatialHashKey guideKey = SpatialHashComputeKey(ray.origin, _CameraWorldPos.xyz, _RadianceCacheBaseCellSize, _RadianceCacheLodScale, (uint)_RadianceCacheCapacity);
-                float guideWeight = ComputeLuminance(surfaceContribution + reflectionContribution + transmissionContribution);
+                float guideWeight = ComputeLuminance(surfaceContribution + reflectionContribution + transmissionContribution + (separateDistant ? distantLighting : 0.0));
                 GuideFieldDeposit(_RadianceCache, (uint)_RadianceCacheCapacity, guideKey, ray.direction, guideWeight);
             }
 #endif
@@ -237,8 +245,21 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
         else
         {
             uint shadowChannel = signalKind == PATH_SIGNAL_REFLECTION ? 1u : (signalKind == PATH_SIGNAL_TRANSMISSION ? 2u : 0u);
-            float3 localDirect = EstimateDirectLightingWithBSDF(pixel, surface, frame, set, wo, pathSample, state.depth, shadowChannel);
-            AccumulateFrameSignal(pixel, state, signalKind, state.throughput * localDirect);
+            bool separateTransmission = separateDistant && signalKind == PATH_SIGNAL_TRANSMISSION &&
+                (state.flags & PATH_FLAG_STOCHASTIC_SCATTER) == 0u;
+            float3 localDirect = EstimateDirectLightingWithBSDF(pixel, surface, frame, set, wo, pathSample, state.depth, shadowChannel, separateTransmission, distantLighting);
+            if (separateTransmission)
+            {
+                float3 combined = localDirect + distantLighting;
+                float scale = IndirectClampScale(state.throughput * combined, state.depth, IndirectCapTransmission(pixel));
+                _ShadowGuide2[pixel].yzw += state.throughput * distantLighting * scale;
+                AddFrameTransmissionSignalRaw(pixel, state.throughput * localDirect * scale);
+                localDirect = combined;
+            }
+            else
+            {
+                AccumulateFrameSignal(pixel, state, signalKind, state.throughput * localDirect);
+            }
 #if defined(LUCENT_PATH_GUIDING_DEPOSIT)
             if (_RadianceCacheEnabled != 0 && state.depth >= (uint)_RadianceCacheMinDepth)
             {

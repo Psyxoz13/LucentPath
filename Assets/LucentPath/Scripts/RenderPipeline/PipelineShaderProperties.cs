@@ -93,6 +93,7 @@ namespace LucentPath.Rendering
         public static readonly int AliasSurfaceSignalProperty = Shader.PropertyToID("_AliasSurfaceSignal");
         public static readonly int AliasReflectionSignalProperty = Shader.PropertyToID("_AliasReflectionSignal");
         public static readonly int AliasTransmissionSignalProperty = Shader.PropertyToID("_AliasTransmissionSignal");
+        public static readonly int SeparateDistantLightingProperty = Shader.PropertyToID("_SeparateDistantLighting");
         public static readonly int DirectLightingUavProperty = Shader.PropertyToID("_DirectLighting");
         public static readonly int IndirectLightingUavProperty = Shader.PropertyToID("_IndirectLighting");
         public static readonly int HitMaskUavProperty = Shader.PropertyToID("_HitMask");
@@ -319,8 +320,6 @@ namespace LucentPath.Rendering
         public static readonly int PreparedMotionVectorScaleProperty = Shader.PropertyToID("_MCPreparedMotionVectorScale");
         public static readonly int PreparedSkyDepthProperty = Shader.PropertyToID("_MCPreparedSkyDepth");
         public static readonly int PreparedMotionVectorSpaceProperty = Shader.PropertyToID("_MCPreparedMotionVectorSpace");
-        public static readonly int DlssSurfaceSignalProperty = Shader.PropertyToID("_MCDlssSurfaceSignal");
-        public static readonly int DlssReflectionSignalProperty = Shader.PropertyToID("_MCDlssReflectionSignal");
         public static readonly int DlssTransmissionSignalProperty = Shader.PropertyToID("_MCDlssTransmissionSignal");
         public static readonly int DlssTransparencyMaskProperty = Shader.PropertyToID("_MCDlssTransparencyMask");
         public static readonly int DlssBiasColorMaskProperty = Shader.PropertyToID("_MCDlssBiasColorMask");

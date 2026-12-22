@@ -363,7 +363,7 @@ bool TraceSystemShadowHit(uint2 pixel, Ray shadowRay, bool writeShadowGuide)
 
         _ShadowGuide0[pixel] = float4(-rayDesc.Direction, currentDepth);
         _ShadowGuide1[pixel] = float4(currentUv - prevUv, (float)instanceId, 0.0);
-        _ShadowGuide2[pixel] = float4(GUIDE_PATH_KIND_SHADOW_BLOCKER, 0.0, 0.0, 0.0);
+        _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
         _FrameShadowSum[pixel] = _FrameShadowSum[pixel] + float4(1.0, 0.0, 0.0, 0.0);
     }
 #endif
@@ -399,7 +399,7 @@ bool TraceSystemShadowHit(uint2 pixel, Ray shadowRay, bool writeShadowGuide)
 
         _ShadowGuide0[pixel] = float4(-rayDesc.Direction, currentDepth);
         _ShadowGuide1[pixel] = float4(currentUv - prevUv, (float)instanceId, 0.0);
-        _ShadowGuide2[pixel] = float4(GUIDE_PATH_KIND_SHADOW_BLOCKER, 0.0, 0.0, 0.0);
+        _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
         _FrameShadowSum[pixel] = _FrameShadowSum[pixel] + float4(1.0, 0.0, 0.0, 0.0);
     }
 #endif
@@ -504,7 +504,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
 
                 _ShadowGuide0[pixel] = float4(-direction, currentDepth);
                 _ShadowGuide1[pixel] = float4(currentUv - prevUv, (float)instanceId, 0.0);
-                _ShadowGuide2[pixel] = float4(GUIDE_PATH_KIND_SHADOW_BLOCKER, 0.0, 0.0, 0.0);
+                _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
                 _FrameShadowSum[pixel] = _FrameShadowSum[pixel] + float4(1.0, 0.0, 0.0, 0.0);
             }
 #endif
@@ -631,7 +631,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
                 float2 prevUv = ProjectSystemShadowHistoryWorldToUv(hitPosition);
                 _ShadowGuide0[pixel] = float4(-direction, currentDepth);
                 _ShadowGuide1[pixel] = float4(currentUv - prevUv, (float)instanceId, 0.0);
-                _ShadowGuide2[pixel] = float4(GUIDE_PATH_KIND_SHADOW_BLOCKER, 0.0, 0.0, 0.0);
+                _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
                 _FrameShadowSum[pixel] = _FrameShadowSum[pixel] + float4(1.0, 0.0, 0.0, 0.0);
             }
 #endif
@@ -1183,7 +1183,7 @@ void EstimateDistantDirectLighting(
     transmissionContribution = transmissionF * commonScale;
 }
 
-float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingFrame frame, LobeSet set, float3 wo, PathSampler pathSample, uint bounce, uint shadowChannel)
+float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingFrame frame, LobeSet set, float3 wo, PathSampler pathSample, uint bounce, uint shadowChannel, bool separateDistant, out float3 distantLighting)
 {
     float3 result = 0.0;
 
@@ -1222,7 +1222,9 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
     float3 distantReflection;
     float3 distantTransmission;
     EstimateDistantDirectLighting(pixel, surface, frame, set, wo, pathSample, bounce, shadowChannel, distantSurface, distantReflection, distantTransmission);
-    result += distantSurface + distantReflection + distantTransmission;
+    distantLighting = distantSurface + distantReflection + distantTransmission;
+    if (!separateDistant)
+        result += distantLighting;
 
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
     float envSampleWeight = 1.0;
@@ -1306,7 +1308,8 @@ float3 EstimateDirectLighting(uint2 pixel, SurfaceData surface, float3 wo, PathS
 {
     ShadingFrame frame = ComputeShadingFrame(surface);
     OrientShadingFrameForView(frame, wo);
-    return EstimateDirectLightingWithBSDF(pixel, surface, frame, ComputeLobeSet(surface), wo, pathSample, bounce, 0u);
+    float3 distantLighting;
+    return EstimateDirectLightingWithBSDF(pixel, surface, frame, ComputeLobeSet(surface), wo, pathSample, bounce, 0u, false, distantLighting);
 }
 
 void EstimateDirectLightingSplitWithBSDF(
@@ -1317,6 +1320,8 @@ void EstimateDirectLightingSplitWithBSDF(
     float3 wo,
     PathSampler pathSample,
     uint bounce,
+    bool separateDistant,
+    out float3 distantLighting,
     out float3 surfaceContribution,
     out float3 reflectionContribution,
     out float3 transmissionContribution)
@@ -1357,9 +1362,13 @@ void EstimateDirectLightingSplitWithBSDF(
     float3 distantReflection;
     float3 distantTransmission;
     EstimateDistantDirectLighting(pixel, surface, frame, set, wo, pathSample, bounce, 0u, distantSurface, distantReflection, distantTransmission);
-    surfaceContribution += distantSurface;
-    reflectionContribution += distantReflection;
-    transmissionContribution += distantTransmission;
+    distantLighting = distantSurface + distantReflection + distantTransmission;
+    if (!separateDistant)
+    {
+        surfaceContribution += distantSurface;
+        reflectionContribution += distantReflection;
+        transmissionContribution += distantTransmission;
+    }
 
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
     float envSampleWeight = 1.0;
@@ -1463,7 +1472,8 @@ void EstimateDirectLightingSplit(
 {
     ShadingFrame frame = ComputeShadingFrame(surface);
     OrientShadingFrameForView(frame, wo);
-    EstimateDirectLightingSplitWithBSDF(pixel, surface, frame, ComputeLobeSet(surface), wo, pathSample, bounce, surfaceContribution, reflectionContribution, transmissionContribution);
+    float3 distantLighting;
+    EstimateDirectLightingSplitWithBSDF(pixel, surface, frame, ComputeLobeSet(surface), wo, pathSample, bounce, false, distantLighting, surfaceContribution, reflectionContribution, transmissionContribution);
 }
 
 #endif

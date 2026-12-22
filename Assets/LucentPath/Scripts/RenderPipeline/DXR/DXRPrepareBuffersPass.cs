@@ -22,19 +22,13 @@ namespace LucentPath.Rendering
             var compute = pass.Compute;
             var kernel = pass.Kernel;
             BindDepthAndMotion(cmd, state, pass, gpuProjection, motionVectorSpace);
-            var surfaceDenoised = state.FrameSettings.SurfaceAtrousIterations == 1
-                ? state.SurfaceSignal.Signal : state.SurfaceSignal.DenoisedSignal;
-            var reflectionDenoised = state.FrameSettings.ReflectionAtrousIterations == 1
-                ? state.ReflectionSignal.Signal : state.ReflectionSignal.DenoisedSignal;
             var transmissionDenoised = state.FrameSettings.TransmissionAtrousIterations == 1
                 ? state.TransmissionSignal.Signal : state.TransmissionSignal.DenoisedSignal;
 
-            cmd.SetComputeTextureParam(compute, kernel, PrimaryDiffuseAlbedoProperty, state.PrimaryDiffuseAlbedo.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, PrimarySpecularF0Property, state.PrimarySpecularF0.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, PrimaryTransmissionTintProperty, state.PrimaryTransmissionTint.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, DlssSurfaceSignalProperty, surfaceDenoised.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, DlssReflectionSignalProperty, reflectionDenoised.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, FrameEmissionSumProperty, state.FrameEmissionSum.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide1Property, state.ReflectionSignal.Guide1.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide1Property, state.TransmissionSignal.Guide1.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, DirectLightingProperty, state.DirectLighting.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, IndirectLightingProperty, state.IndirectLighting.nameID);
             cmd.SetComputeTextureParam(compute, kernel, DlssTransmissionSignalProperty, transmissionDenoised.nameID);
             cmd.SetComputeTextureParam(compute, kernel, DlssTransparencyMaskProperty, state.DlssTransparencyMask.nameID);
             cmd.SetComputeTextureParam(compute, kernel, DlssBiasColorMaskProperty, state.DlssBiasColorMask.nameID);

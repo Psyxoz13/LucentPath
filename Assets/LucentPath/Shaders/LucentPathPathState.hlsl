@@ -206,15 +206,18 @@ float IndirectCapTransmission(uint2 pixel)
     return _IndirectClampMultiplierTransmission * max(curve, 0.0);
 }
 
-float3 ClampToCap(float3 value, uint depth, float cap)
+float IndirectClampScale(float3 value, uint depth, float cap)
 {
     if (depth == 0u || cap <= 0.0)
-        return value;
+        return 1.0;
 
     float lum = ComputeLuminance(value);
-    if (lum > cap && lum > 1e-6)
-        return value * (cap / lum);
-    return value;
+    return lum > cap && lum > 1e-6 ? cap / lum : 1.0;
+}
+
+float3 ClampToCap(float3 value, uint depth, float cap)
+{
+    return value * IndirectClampScale(value, depth, cap);
 }
 
 uint GetPathIndex(uint2 pixel)
@@ -491,7 +494,7 @@ void AccumulateFrameEmission(uint2 pixel, PathState state, float3 value);
 void AccumulateFrameStableReflection(uint2 pixel, float3 value)
 {
     float4 stableLighting = _FrameEmissionSum[pixel];
-    stableLighting.rgb += ApplySpecularDemodulation(pixel, value) * _PrimarySpecularF0[pixel].rgb;
+    stableLighting.rgb += value;
     _FrameEmissionSum[pixel] = stableLighting;
 }
 
@@ -517,12 +520,16 @@ void AccumulateFrameReflectionSignal(uint2 pixel, PathState state, float3 value)
     AddFrameSurfaceSignalRaw(pixel, value);
 }
 
-void AccumulateFrameTransmissionSignal(uint2 pixel, PathState state, float3 value)
+void AddFrameTransmissionSignalRaw(uint2 pixel, float3 value)
 {
-    value = ClampToCap(value, state.depth, IndirectCapTransmission(pixel));
     float4 current = _FrameTransmissionSignalSum[pixel];
     current.rgb += ApplyTransmissionDemodulation(pixel, value);
     _FrameTransmissionSignalSum[pixel] = current;
+}
+
+void AccumulateFrameTransmissionSignal(uint2 pixel, PathState state, float3 value)
+{
+    AddFrameTransmissionSignalRaw(pixel, ClampToCap(value, state.depth, IndirectCapTransmission(pixel)));
 }
 
 void AccumulateFrameSignal(uint2 pixel, PathState state, uint signalKind, float3 value)

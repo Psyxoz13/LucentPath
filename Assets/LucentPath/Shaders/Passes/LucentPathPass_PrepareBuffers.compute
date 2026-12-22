@@ -46,8 +46,10 @@ void CSDecayGuidingField(uint3 id : SV_DispatchThreadID)
 
 Texture2D<float4> _Guide0;
 Texture2D<float4> _Guide1;
-Texture2D<float4> _MCDlssSurfaceSignal;
-Texture2D<float4> _MCDlssReflectionSignal;
+Texture2D<float4> _ReflectionGuide1;
+Texture2D<float4> _TransmissionGuide1;
+Texture2D<float4> _MCDirectLighting;
+Texture2D<float4> _MCIndirectLighting;
 Texture2D<float4> _FrameEmissionSum;
 Texture2D<float4> _PrimaryDiffuseAlbedo;
 Texture2D<float4> _PrimarySpecularF0;
@@ -95,23 +97,20 @@ float ComputeDlssLuminance(float3 color)
     return dot(max(color, 0.0), float3(0.2126, 0.7152, 0.0722));
 }
 
-void BuildDlssMasks(int2 pixel, out float transparencyMask, out float biasColorMask)
+void BuildDlssInputs(int2 pixel, float4 primaryGuide, out float2 motion, out float transparencyMask, out float biasColorMask)
 {
-    float4 surface = _MCDlssSurfaceSignal.Load(int3(pixel, 0));
-    float4 reflection = _MCDlssReflectionSignal.Load(int3(pixel, 0));
-    float4 transmission = _MCDlssTransmissionSignal.Load(int3(pixel, 0));
-
     int3 coord = int3(pixel, 0);
-    float surfaceWeight = ComputeDlssLuminance(surface.rgb * _PrimaryDiffuseAlbedo.Load(coord).rgb);
-    float3 stableReflection = _FrameEmissionSum.Load(coord).rgb / max((float)_SamplesPerPixel, 1.0);
-    float reflectionWeight = ComputeDlssLuminance(reflection.rgb * _PrimarySpecularF0.Load(coord).rgb + stableReflection);
-    float transmissionWeight = ComputeDlssLuminance(transmission.rgb * _PrimaryTransmissionTint.Load(coord).rgb);
-
-    float secondaryWeight = reflectionWeight + transmissionWeight;
+    float4 transmissionGuide = _TransmissionGuide1.Load(coord);
+    float surfaceWeight = ComputeDlssLuminance(_MCDirectLighting.Load(coord).rgb);
+    float secondaryWeight = ComputeDlssLuminance(_MCIndirectLighting.Load(coord).rgb);
     float totalWeight = max(surfaceWeight + secondaryWeight, 1e-5);
-
-    transparencyMask = saturate(transmission.a);
-    biasColorMask = saturate(secondaryWeight / totalWeight);
+    transparencyMask = saturate(_MCDlssTransmissionSignal.Load(coord).a);
+    bool transmitted = primaryGuide.z >= 0.0 && transmissionGuide.z >= 0.0 &&
+        transmissionGuide.z != primaryGuide.z && any(transmissionGuide.xy != 0.0);
+    motion = transmitted ? transmissionGuide.xy : primaryGuide.xy;
+    float2 reflectedMotion = _ReflectionGuide1.Load(coord).xy;
+    float2 overlap = saturate(1.0 - abs((reflectedMotion - motion) * float2(_Width, _Height)));
+    biasColorMask = saturate(secondaryWeight / totalWeight) * (1.0 - overlap.x * overlap.y);
 }
 
 bool IsFiniteFloat2(float2 value)
@@ -144,14 +143,11 @@ void CSPrepareBuffers(uint3 id : SV_DispatchThreadID)
 
     float transparencyMask;
     float biasColorMask;
-    BuildDlssMasks(pixel, transparencyMask, biasColorMask);
+    float2 motion;
+    BuildDlssInputs(pixel, primaryGuide1, motion, transparencyMask, biasColorMask);
     _MCPreparedDepth[pixel] = ViewDepthToDeviceDepth(primaryGuide0.w);
 
-    float2 motion = -primaryGuide1.xy;
-    if (!IsFiniteFloat2(motion))
-        motion = 0.0;
-
-    float2 preparedMotion = ConvertMotion(motion);
+    float2 preparedMotion = ConvertMotion(-motion);
     if (!IsFiniteFloat2(preparedMotion))
         preparedMotion = 0.0;
 

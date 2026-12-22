@@ -436,15 +436,12 @@ namespace
         for (const auto& resource : resources)
             g_d3d12->RequestResourceState(static_cast<ID3D12Resource*>(resource.native), static_cast<D3D12_RESOURCE_STATES>(resource.state));
 
-        result = slSetTagForFrame(*frameToken, viewport, tags.data(), static_cast<uint32_t>(tags.size()), recordingState.commandList);
-        if (result != sl::Result::eOk)
-        {
-            SetStreamlineError("slSetTagForFrame", result);
-            return false;
-        }
+        std::array<const sl::BaseStructure*, maxRayReconstructionTags + 1> inputs{};
+        inputs[0] = &viewport;
+        for (size_t i = 0; i < tags.size(); ++i)
+            inputs[i + 1] = &tags[i];
 
-        const sl::BaseStructure* inputs[] = { &viewport };
-        result = slEvaluateFeature(sl::kFeatureDLSS_RR, *frameToken, inputs, 1, recordingState.commandList);
+        result = slEvaluateFeature(sl::kFeatureDLSS_RR, *frameToken, inputs.data(), static_cast<uint32_t>(tags.size() + 1), recordingState.commandList);
         g_d3d12->NotifyResourceState(static_cast<ID3D12Resource*>(desc.colorOutput), outputState, true);
         if (result != sl::Result::eOk)
         {

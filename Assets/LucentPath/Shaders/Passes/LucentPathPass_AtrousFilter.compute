@@ -80,10 +80,10 @@ float AtrousReflectionGuideWeight(
     float directionAgreement = saturate(dot(SafeNormalize(centerGuide0.xyz), SafeNormalize(sampleGuide0.xyz)));
     float directionPower = lerp(_AtrousNormalPhi * 2.0, max(_AtrousNormalPhi * 0.25, 1.0), roughness);
     float lobe = GetSpecularBlurRadiusCurve(min(roughness, sampleRoughness));
-    float depthWeight = exp(-depthDelta * _AtrousDepthPhi * lerp(2.0, 0.5, lobe));
+    float depthPenalty = depthDelta * _AtrousDepthPhi * lerp(2.0, 0.5, lobe);
     float directionWeight = pow(directionAgreement, directionPower);
-    float roughnessWeight = exp(-roughnessDelta * lerp(24.0, 4.0, roughness));
-    return depthWeight * directionWeight * roughnessWeight;
+    float roughnessPenalty = roughnessDelta * lerp(24.0, 4.0, roughness);
+    return directionWeight * exp(-depthPenalty - roughnessPenalty);
 }
 
 float AtrousTransmissionGuideWeight(
@@ -124,9 +124,8 @@ float AtrousTransmissionGuideWeight(
 
     float centerDepth = max(centerGuide0.w, 1e-4);
     float depthDelta = abs(centerDepth - max(sampleGuide0.w, 1e-4)) / centerDepth;
-    return exp(-depthDelta * _AtrousDepthPhi * 2.0) *
-        pow(directionAgreement, max(_AtrousNormalPhi, 4.0)) *
-        exp(-alphaDelta * 16.0);
+    return exp(-depthDelta * _AtrousDepthPhi * 2.0 - alphaDelta * 16.0) *
+        pow(directionAgreement, max(_AtrousNormalPhi, 4.0));
 }
 
 float LoadDenoiserVariance(float4 moments, float4 historyRepairSignal)

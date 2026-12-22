@@ -174,7 +174,7 @@ namespace LucentPath.Rendering
                 LucentPathFrameGeneration.IsActive(_resources.Asset.StreamlineSettings);
             var previousSettings = state.FrameSettings;
             state.FrameSettings = settings;
-            state.IndirectClampHistoryScale = !dlssPlan.IsIntegration && denoiserMode == NativeDenoiserMode.Native
+            state.IndirectClampHistoryScale = denoiserMode == NativeDenoiserMode.Native
                 ? 0f
                 : 1f / Mathf.Max(1, _resources.Asset.TemporalHistorySettings.MaxHistoryLength);
 
@@ -349,6 +349,8 @@ namespace LucentPath.Rendering
             bool limitCheckerboardPromotion = useCheckerboard && state.IsValid &&
                 !hasDominantAxialMotion && !state.LastViewProj.Equals(nonJitteredViewProj);
             int promotionPhase = limitCheckerboardPromotion ? 1 + ((state.SampleCount >> 1) & 3) : 0;
+            cmd.SetGlobalInt(PipelineShaderProperties.SeparateDistantLightingProperty,
+                !useRayReconstruction && !useReblur && !debugView ? 1 : 0);
             cmd.SetGlobalInt(PipelineShaderProperties.CheckerboardPromotionPhaseProperty, promotionPhase);
 
             EnsureEmissiveSurfels();
@@ -435,7 +437,7 @@ namespace LucentPath.Rendering
                 state.IsValid,
                 dlssPlan.IsIntegration || useNativeTaaJitter,
                 invNonJitteredViewProj,
-                !dlssPlan.IsIntegration,
+                !useRayReconstruction,
                 usePresampledEnvironment,
                 useCheckerboard,
                 useReblur);

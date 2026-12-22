@@ -497,9 +497,16 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
     }
 
     float2 reprojectionMotion = currentGuide.xy;
-    if (native && _DebugVisualizationMode == 0 && currentGuide.z >= 0.0 &&
+    float4 transmissionGuide = _TransmissionGuide1.Load(int3(pixel, 0));
+    if (native && _DebugVisualizationMode == 0 && !mixedCoverage && currentGuide.z >= 0.0 &&
+        transmissionGuide.z >= 0.0 && transmissionGuide.z != currentGuide.z && any(transmissionGuide.xy != 0.0))
+    {
+        reprojectionMotion = transmissionGuide.xy;
+        reflectionCompatibility = 1.0;
+    }
+    else if (native && _DebugVisualizationMode == 0 && currentGuide.z >= 0.0 &&
         reflectionGuide2.z == currentGuide.z && reflectionGuide2.y > REFLECTION_ID_ROUGHNESS &&
-        _TransmissionGuide1.Load(int3(pixel, 0)).z < 0.0 && _FrameEmissionSum.Load(int3(pixel, 0)).a == 0.0)
+        transmissionGuide.z < 0.0 && _FrameEmissionSum.Load(int3(pixel, 0)).a == 0.0)
     {
         float surfaceY = RgbToYCoCg(_MCDirectLighting.SampleLevel(taa_linear_clamp_sampler, currentUv, 0.0).rgb).x;
         float reflectedFraction = (centerColor.x - surfaceY) / max(centerColor.x, 1e-6);
@@ -556,7 +563,7 @@ void CSTaaResolve(uint3 id : SV_DispatchThreadID)
     if (_TaaIsStationaryCamera != 0)
     {
         float4 prevGuide = _TaaPrevSurfaceGuide.Load(int3(pixel, 0));
-        float2 transmissionMotion = _TransmissionGuide1.Load(int3(pixel, 0)).xy;
+        float2 transmissionMotion = transmissionGuide.xy;
         float2 maxMotion = max(max(abs(currentGuide.xy), abs(sampledGuide.xy)),
             max(abs(reflectionMotion), abs(transmissionMotion))) * float2(size);
         if (all(maxMotion < 0.01) && all(currentGuide.zw == prevGuide.zw))

@@ -252,7 +252,7 @@ namespace LucentPath.Rendering
         internal void SubmitFrameGenerationGuides(CommandBuffer cmd, Camera camera, CameraState state,
             Matrix4x4 projection, Matrix4x4 inverseViewProjection, Vector2 jitterPixels, bool resetHistory)
         {
-            var desc = BuildCameraDesc(camera, state, projection, inverseViewProjection, jitterPixels, resetHistory, Vector2.one);
+            var desc = BuildCameraDesc(camera, state, projection, inverseViewProjection, jitterPixels, resetHistory, new Vector2(0.5f, 0.5f));
             desc.FrameIndex = LucentPathReflex.CurrentFrameIndex;
             desc.Depth = GetNativeTexturePtr(state.PreparedDepth.rt);
             desc.MotionVectors = GetNativeTexturePtr(state.PreparedMotionVectors.rt);
@@ -318,10 +318,10 @@ namespace LucentPath.Rendering
                 case LucentPathDlssMotionVectorSpace.PixelSpace:
                     return new Vector2(1.0f / Mathf.Max(1, inputWidth), 1.0f / Mathf.Max(1, inputHeight));
                 case LucentPathDlssMotionVectorSpace.UvSpace:
-                    return new Vector2(2.0f, 2.0f);
+                    return Vector2.one;
                 case LucentPathDlssMotionVectorSpace.NormalizedDeviceCoordinates:
                 default:
-                    return Vector2.one;
+                    return new Vector2(0.5f, 0.5f);
             }
         }
     }
