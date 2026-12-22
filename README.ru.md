@@ -4,7 +4,7 @@
 
 [English](README.md) · [Запуск и настройка](docs/running.md) · [Как устроен кадр](docs/rendering.md) · [Замеры GPU](docs/performance.md)
 
-![Сцена Kitchen в LucentPath. В окнах за кухонным островом отражаются подвесные светильники](docs/images/kitchen-overview.png)
+![Сцена Kitchen в LucentPath. В окнах за кухонным островом отражаются подвесные светильники](docs/images/kitchen-91efa7c/overview.png)
 
 *Kitchen · 1920 × 1080 · Native · 1 сэмпл на пиксель · GeForce RTX 5070. DLSS и генерация кадров отключены.*
 
@@ -14,11 +14,11 @@ LucentPath раздельно накапливает освещение пове
 
 ## Галерея Kitchen
 
-Нажмите на кадр, чтобы открыть его в полном разрешении. Все кадры сняты в Unity Game View при 1920 × 1080.
+Нажмите на кадр, чтобы открыть его в полном разрешении. Все кадры отрендерены в Unity в режиме Play Mode при 1920 × 1080.
 
-| [![Отражение светильника в полированном мраморе](docs/images/kitchen-marble.png)](docs/images/kitchen-marble.png)<br>Отражение светильника в полированном мраморе | [![Стекло, сатиновый пластик и керамика](docs/images/kitchen-vase.png)](docs/images/kitchen-vase.png)<br>Стекло, сатиновый пластик и керамика |
+| [![Отражение светильника в полированном мраморе](docs/images/kitchen-91efa7c/marble.png)](docs/images/kitchen-91efa7c/marble.png)<br>Отражение светильника в полированном мраморе | [![Стекло, сатиновый пластик и керамика](docs/images/kitchen-91efa7c/vase.png)](docs/images/kitchen-91efa7c/vase.png)<br>Стекло, сатиновый пластик и керамика |
 | :--- | :--- |
-| [![Тонкий каркас и мягкие тени](docs/images/kitchen-plane.png)](docs/images/kitchen-plane.png)<br>Тонкий каркас и мягкие тени | [![Фактура обивки в боковом свете](docs/images/kitchen-dining.png)](docs/images/kitchen-dining.png)<br>Фактура обивки в боковом свете |
+| [![Тонкий каркас и мягкие тени](docs/images/kitchen-91efa7c/plane.png)](docs/images/kitchen-91efa7c/plane.png)<br>Тонкий каркас и мягкие тени | [![Фактура обивки в боковом свете](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Фактура обивки в боковом свете |
 
 ## Первый запуск
 
