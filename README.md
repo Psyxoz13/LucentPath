@@ -18,7 +18,7 @@ Open any frame at full resolution. Rendered in Unity Play Mode at 1920 × 1080.
 
 | [![Pendant reflected in polished marble](docs/images/kitchen-91efa7c/marble.png)](docs/images/kitchen-91efa7c/marble.png)<br>Pendant reflected in polished marble | [![Glass, satin plastic and ceramic](docs/images/kitchen-91efa7c/vase.png)](docs/images/kitchen-91efa7c/vase.png)<br>Glass, satin plastic and ceramic |
 | :--- | :--- |
-| [![Fine details and soft shadows](docs/images/kitchen-91efa7c/plane.png)](docs/images/kitchen-91efa7c/plane.png)<br>Fine details and soft shadows | [![Upholstery in side light](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Upholstery in side light |
+| [![Fine details and soft shadows](docs/images/kitchen-91efa7c/glass-plane.png)](docs/images/kitchen-91efa7c/glass-plane.png)<br>Fine details and soft shadows | [![Upholstery in side light](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Upholstery in side light |
 
 ## Run Kitchen
 

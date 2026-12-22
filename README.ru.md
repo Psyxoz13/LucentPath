@@ -18,7 +18,7 @@ LucentPath раздельно накапливает освещение пове
 
 | [![Отражение светильника в полированном мраморе](docs/images/kitchen-91efa7c/marble.png)](docs/images/kitchen-91efa7c/marble.png)<br>Отражение светильника в полированном мраморе | [![Стекло, сатиновый пластик и керамика](docs/images/kitchen-91efa7c/vase.png)](docs/images/kitchen-91efa7c/vase.png)<br>Стекло, сатиновый пластик и керамика |
 | :--- | :--- |
-| [![Тонкий каркас и мягкие тени](docs/images/kitchen-91efa7c/plane.png)](docs/images/kitchen-91efa7c/plane.png)<br>Тонкий каркас и мягкие тени | [![Фактура обивки в боковом свете](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Фактура обивки в боковом свете |
+| [![Тонкий каркас и мягкие тени](docs/images/kitchen-91efa7c/glass-plane.png)](docs/images/kitchen-91efa7c/glass-plane.png)<br>Тонкий каркас и мягкие тени | [![Фактура обивки в боковом свете](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Фактура обивки в боковом свете |
 
 ## Первый запуск
 
