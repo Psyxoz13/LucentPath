@@ -582,14 +582,6 @@ bool CommitShadowQuery(uint2 pixel)
 {
     if (_needsShadowReplay)
         return false;
-    if (_pendingBlocker.w > 0.0)
-    {
-        float2 uv = RemoveCameraJitterFromUv((float2(pixel) + 0.5) / float2(_Width, _Height));
-        _ShadowGuide0[pixel] = float4(-_pendingBlocker.xyz, GetSystemShadowHistoryViewDepth(_pendingPosition));
-        _ShadowGuide1[pixel] = float4(uv - ProjectSystemShadowHistoryWorldToUv(_pendingPosition), (float)_pendingInstance, 0.0);
-        _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
-        _FrameShadowSum[pixel].x += 1.0;
-    }
     if (_pendingChannel != 0u)
         SetFrameShadowChannel(pixel, _pendingChannel, _pendingVisibility);
     return true;

@@ -61,13 +61,13 @@ namespace LucentPath.Rendering
 
             var pixelCount = Mathf.Max(1, width * height);
             var pathStateStride = Marshal.SizeOf<GpuPathState>();
-            var pathHitStride = Marshal.SizeOf<GpuPathHit>();
+            var shadowWorkStride = Marshal.SizeOf<GpuShadowWork>();
             var radianceCacheCapacity = ResolveRadianceCacheSlotCount();
             bool enablePathReuse = PathReuseEnabled();
             var radianceCacheCount = radianceCacheCapacity * RadianceCacheEntryStride;
             state.RadianceCacheCapacity = radianceCacheCapacity;
 
-            bool coreValid = AreCoreResourcesValid(state, width, height, pixelCount, pathStateStride, pathHitStride, radianceCacheCount);
+            bool coreValid = AreCoreResourcesValid(state, width, height, pixelCount, pathStateStride, shadowWorkStride, radianceCacheCount);
 
             bool dlssValid = allocateDlss == false ||
                 (IsRtHandleValid(state.PreparedDepth, width, height) &&
@@ -372,7 +372,7 @@ namespace LucentPath.Rendering
             }
 
             state.PathStateBuffer = new ComputeBuffer(pixelCount, pathStateStride, ComputeBufferType.Structured);
-            state.PathHitBuffer = new ComputeBuffer(pixelCount, pathHitStride, ComputeBufferType.Structured);
+            state.ShadowWorkBuffer = new ComputeBuffer(pixelCount, shadowWorkStride, ComputeBufferType.Structured);
             state.PathDistanceBuffer = new ComputeBuffer(pixelCount, sizeof(float), ComputeBufferType.Structured);
             state.HitGBuffer = new ComputeBuffer(pixelCount, Marshal.SizeOf<GpuStoredHit>(), ComputeBufferType.Structured);
             EnsurePathReuseBuffer(state, enablePathReuse ? pixelCount : 0);
@@ -778,7 +778,7 @@ namespace LucentPath.Rendering
             buffer = null;
         }
 
-        private static bool AreCoreResourcesValid(CameraState state, int width, int height, int pixelCount, int pathStateStride, int pathHitStride, int radianceCacheCount)
+        private static bool AreCoreResourcesValid(CameraState state, int width, int height, int pixelCount, int pathStateStride, int shadowWorkStride, int radianceCacheCount)
         {
             var guide0Format = GetGuide0Format();
 
@@ -871,9 +871,9 @@ namespace LucentPath.Rendering
                    state.PathStateBuffer != null &&
                    state.PathStateBuffer.count == pixelCount &&
                    state.PathStateBuffer.stride == pathStateStride &&
-                   state.PathHitBuffer != null &&
-                   state.PathHitBuffer.count == pixelCount &&
-                   state.PathHitBuffer.stride == pathHitStride &&
+                   state.ShadowWorkBuffer != null &&
+                   state.ShadowWorkBuffer.count == pixelCount &&
+                   state.ShadowWorkBuffer.stride == shadowWorkStride &&
                    state.PathDistanceBuffer != null &&
                    state.PathDistanceBuffer.count == pixelCount &&
                    state.HitGBuffer != null &&
@@ -1015,7 +1015,7 @@ namespace LucentPath.Rendering
             ReleaseRtHandle(ref state.PrevPrimaryRoughness);
             ReleaseBuffer(ref state.AdaptiveSamples);
             ReleaseBuffer(ref state.PathStateBuffer);
-            ReleaseBuffer(ref state.PathHitBuffer);
+            ReleaseBuffer(ref state.ShadowWorkBuffer);
             ReleaseBuffer(ref state.PathDistanceBuffer);
             ReleaseBuffer(ref state.HitGBuffer);
             ReleaseBuffer(ref state.PathReuseScratch);

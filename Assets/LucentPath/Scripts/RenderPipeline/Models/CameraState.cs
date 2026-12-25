@@ -84,7 +84,7 @@ namespace LucentPath.Rendering
         public RTHandle DlssBiasColorMask;
 
         public ComputeBuffer PathStateBuffer;
-        public ComputeBuffer PathHitBuffer;
+        public ComputeBuffer ShadowWorkBuffer;
         public ComputeBuffer PathDistanceBuffer;
         public ComputeBuffer HitGBuffer;
         public ComputeBuffer PathReuseScratch;

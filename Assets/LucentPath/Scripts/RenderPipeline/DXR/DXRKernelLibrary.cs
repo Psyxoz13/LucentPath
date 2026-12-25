@@ -545,7 +545,6 @@ namespace LucentPath.Rendering
 
             cmd.SetComputeBufferParam(compute, kernel.Kernel, PathStatesProperty, state.PathStateBuffer);
             cmd.SetComputeBufferParam(compute, kernel.Kernel, PathFlagsProperty, state.PathFlagsBuffer);
-            cmd.SetComputeBufferParam(compute, kernel.Kernel, PathHitsProperty, state.PathHitBuffer);
             cmd.SetComputeBufferParam(compute, kernel.Kernel, PathDistancesProperty, state.PathDistanceBuffer);
             cmd.SetComputeBufferParam(compute, kernel.Kernel, RadianceCacheProperty, state.RadianceCacheBuffer);
 
@@ -633,8 +632,6 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel.Kernel, PrimaryDiffuseAlbedoProperty, state.PrimaryDiffuseAlbedo.nameID);
             cmd.SetComputeTextureParam(compute, kernel.Kernel, PrimarySpecularF0Property, state.PrimarySpecularF0.nameID);
             cmd.SetComputeTextureParam(compute, kernel.Kernel, PrimaryTransmissionTintProperty, state.PrimaryTransmissionTint.nameID);
-            cmd.SetComputeTextureParam(compute, kernel.Kernel, ShadowGuide0Property, state.ShadowSignal.Guide0.nameID);
-            cmd.SetComputeTextureParam(compute, kernel.Kernel, ShadowGuide1Property, state.ShadowSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel.Kernel, ShadowGuide2Property, state.ShadowSignal.Guide2.nameID);
 
             cmd.SetComputeTextureParam(compute, kernel.Kernel, PrimaryHitDistanceProperty, state.PrimaryHitDistance.nameID);

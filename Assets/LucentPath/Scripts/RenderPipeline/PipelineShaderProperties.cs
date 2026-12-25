@@ -145,7 +145,6 @@ namespace LucentPath.Rendering
         public static readonly int BootstrapDispatchInfoProperty = Shader.PropertyToID("_BootstrapDispatchInfo");
         public static readonly int SobolMatricesBufferProperty = Shader.PropertyToID("_SobolMatricesBuffer");
         public static readonly int PathStatesProperty = Shader.PropertyToID("_PathStates");
-        public static readonly int PathHitsProperty = Shader.PropertyToID("_PathHits");
         public static readonly int FrameSurfaceSignalSumProperty = Shader.PropertyToID("_FrameSurfaceSignalSum");
         public static readonly int FrameReflectionSignalSumProperty = Shader.PropertyToID("_FrameReflectionSignalSum");
         public static readonly int ReflectionPrePassSignalProperty = Shader.PropertyToID("_ReflectionPrePassSignal");

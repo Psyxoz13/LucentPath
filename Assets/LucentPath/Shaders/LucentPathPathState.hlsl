@@ -122,11 +122,7 @@ StructuredBuffer<uint> _PathFlags;
 RWStructuredBuffer<PackedPathState> _PathStates;
 RWStructuredBuffer<uint> _PathFlags;
 #endif
-#if defined(LUCENT_PATH_DXR_MERGED)
-#elif defined(LUCENT_PATH_KERNEL_DIRECT_LIGHTING)
-StructuredBuffer<Hit> _PathHits;
-#else
-RWStructuredBuffer<Hit> _PathHits;
+#if !defined(LUCENT_PATH_DXR_MERGED) && !defined(LUCENT_PATH_KERNEL_DIRECT_LIGHTING)
 RWStructuredBuffer<float> _PathDistances;
 #endif
 #endif

@@ -10,7 +10,7 @@ namespace LucentPath.Rendering
         private readonly DXRPipelineResources _resources;
         private readonly DXRKernelLibrary _kernels;
 
-        private static readonly int _shadowReplayPaths = Shader.PropertyToID("_ShadowReplayPaths");
+        private static readonly int _shadowWork = Shader.PropertyToID("_ShadowWork");
         private static readonly int _shadowReplayArgs = Shader.PropertyToID("_ShadowReplayArgs");
         private const int DefaultThreadGroupSize = 8;
         private const int SurvivingPathArgsOffset = 5 * sizeof(uint);
@@ -202,6 +202,7 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingBufferParam(shader, PathFlagsProperty, state.PathFlagsBuffer);
                 cmd.SetRayTracingBufferParam(shader, HitGBufferProperty, state.HitGBuffer);
                 cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
+                cmd.SetRayTracingBufferParam(shader, _shadowWork, state.ShadowWorkBuffer);
                 cmd.SetRayTracingBufferParam(shader, DeltaReflectionPrimaryHitsProperty, state.DeltaReflectionPrimaryHitsBuffer);
                 cmd.SetRayTracingBufferParam(shader, DeltaReflectionArgsProperty, state.DeltaReflectionArgsBuffer);
 
@@ -369,7 +370,7 @@ namespace LucentPath.Rendering
                         cmd.SetComputeBufferParam(clear.Compute, clear.Kernel, MaterialCacheProperty, cache);
                         cmd.SetComputeIntParam(clear.Compute, MaterialCacheCapacityProperty, cache.count);
                         DXRKernelLibrary.DispatchCompute(cmd, clear, Mathf.Min(65535, (cache.count - 1) / 256 + 1), 1);
-                        cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, _shadowReplayPaths, state.BootstrapActiveIndicesBuffer);
+                        cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, _shadowWork, state.ShadowWorkBuffer);
                         cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, _shadowReplayArgs, state.ShadowReplayArgsBuffer);
                     }
                     var waveNee = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_WAVE_ENVIRONMENT");
@@ -798,9 +799,7 @@ namespace LucentPath.Rendering
             DispatchShadeBucket(cmd, state, nee, state.ComplexPathIndicesBuffer, 4, 15, 48);
 
             cmd.BeginSample(_coverageMarker);
-            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.BootstrapActiveIndicesBuffer);
             cmd.DispatchRays(shader, "RayGenCoverageLighting", state.ShadowReplayArgsBuffer, 0);
-            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
             cmd.EndSample(_coverageMarker);
 
             cmd.EnableShaderKeyword("LUCENT_SHADE_SIMPLE");

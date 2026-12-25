@@ -44,6 +44,7 @@ RWStructuredBuffer<uint> _MaterialCache;
 int _MaterialCacheCapacity;
 RWStructuredBuffer<GpuStoredHit> _HitGBuffer;
 RWStructuredBuffer<uint> _ActivePathIndices;
+StructuredBuffer<GpuShadowWork> _ShadowWork;
 int _UseCompactPaths;
 int _WritePrimaryGuides;
 int _WritePrimaryGuidesThisDispatch;
@@ -1275,10 +1276,19 @@ void RayGenCoverageLighting()
     uint pathIndex;
     if (_UseCompactPaths != 0)
     {
-        uint replay = _ActivePathIndices[pixel.x];
-        pathIndex = replay & 0x1FFFFFFFu;
-        _replaySampleFlags = replay >> 29u;
+        GpuShadowWork work = _ShadowWork[pixel.x];
+        pathIndex = work.pathIndex;
         pixel = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
+        if ((work.flags & LUCENT_SHADOW_GUIDE_WORK) != 0u)
+        {
+            uint instanceId = work.flags & ~LUCENT_SHADOW_GUIDE_WORK;
+            _ShadowGuide0[pixel] = work.guide0;
+            _ShadowGuide1[pixel] = float4(work.motion, (float)instanceId, 0.0);
+            _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
+            _FrameShadowSum[pixel].x += 1.0;
+            return;
+        }
+        _replaySampleFlags = work.flags;
     }
     else
     {
