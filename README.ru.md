@@ -1,6 +1,6 @@
 # LucentPath
 
-**Трассировщик путей реального времени для Unity 6 и Universal Render Pipeline.**
+**Трассировщик путей реального времени с архитектурой wavefront для Unity 6 и Universal Render Pipeline.**
 
 [English](README.md) · [Запуск и настройка](docs/running.md) · [Как устроен кадр](docs/rendering.md) · [Замеры GPU](docs/performance.md)
 
@@ -18,7 +18,7 @@ LucentPath раздельно накапливает освещение пове
 
 | [![Отражение светильника в полированном мраморе](docs/images/kitchen-91efa7c/marble.png)](docs/images/kitchen-91efa7c/marble.png)<br>Отражение светильника в полированном мраморе | [![Стекло, сатиновый пластик и керамика](docs/images/kitchen-91efa7c/vase.png)](docs/images/kitchen-91efa7c/vase.png)<br>Стекло, сатиновый пластик и керамика |
 | :--- | :--- |
-| [![Тонкий каркас и мягкие тени](docs/images/kitchen-91efa7c/glass-plane-t5.png)](docs/images/kitchen-91efa7c/glass-plane-t5.png)<br>Тонкий каркас и мягкие тени | [![Фактура обивки в боковом свете](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Фактура обивки в боковом свете |
+| [![Стеклянный самолёт](docs/images/kitchen-91efa7c/glass-plane-t5.png)](docs/images/kitchen-91efa7c/glass-plane-t5.png)<br>Стеклянный самолёт с лимитом пропускания в пять отскоков | [![Фактура обивки в боковом свете](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Фактура обивки в боковом свете |
 
 ## Первый запуск
 
@@ -35,15 +35,17 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 ### Как посмотреть нативный рендер
 
-В [LucentPath_Renderer](Assets/Settings/LucentPath_Renderer.asset) по умолчанию выбран **Native** в разделе **Reconstruction → Method → Mode**. В разделе **Native Denoiser → A-Trous Filter → Denoiser Mode** можно выбрать один из трёх режимов.
+Чтобы воспроизвести режим галереи, выберите **Native** в **Reconstruction → Method → Mode**. Затем выберите режим фильтрации в **Native Denoiser → A-Trous Filter → Denoiser Mode**. [LucentPath_Renderer](Assets/Settings/LucentPath_Renderer.asset)
 
 | Режим | Что меняется |
 | --- | --- |
-| Native | Использует настройку Checkerboard. При её включении в каждом кадре затеняется часть пикселей |
+| Native | Поддерживает адаптивную выборку и Checkerboard. Включённый Checkerboard сокращает число затеняемых пикселей примерно вдвое от выбранного бюджета |
 | Native Full Rate | Затеняет каждый пиксель в исходном разрешении |
 | Reblur | Передаёт совместимые диффузные и зеркальные сигналы в NVIDIA NRD. Требует DX12 и 1 SPP. Для стекла и неба сохраняется обработка LucentPath |
 
 Если настройки в инспекторе и в кадре расходятся, проверьте **Sampling Profile Override**, **Light Paths Profile Override** и **Native Denoiser Profile Override**. Значения для конкретной камеры могут меняться под действием Volume. Причину сброса накопления показывает **Last History Reset**.
+
+Kitchen берёт **1 SPP** и лимиты отскоков из Renderer Asset. Для кадра со стеклянным самолётом задайте **Transmission Bounces = 5** в **Renderer Defaults → Light Paths** и проверьте эффективное значение в отладчике. Настройки Volume сцены могут переопределять этот лимит. [Настройка Volume](docs/running.md#volumes)
 
 ## С чего начать изучение
 
@@ -59,7 +61,7 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 ## Как устроен рендерер
 
-[URP-рендерер](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs) управляет структурой ускорения и ресурсами камер. [Цикл трассировки](Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) чередует DXR и вычислительные шейдеры. После пересечения активные пути собираются в очереди по сложности материала. Один проход оценивает прямое освещение, следующий выбирает направление продолжения пути.
+Кастомный URP-рендерер записывает RenderGraph камеры. Ядро LucentPath управляет структурой ускорения и ресурсами камер, а цикл трассировки чередует DXR и вычислительные шейдеры. После пересечения активные пути собираются в очереди по сложности материала. Один проход оценивает прямое освещение, следующий выбирает направление продолжения пути. [URP-рендерер](Assets/LucentPath/Scripts/RenderPipeline/UrpRenderer/LucentPathUrpRenderer.cs) · [Ядро LucentPath](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs) · [Цикл трассировки](Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs)
 
 Для прямого света рендерер явно выбирает источники и направления окружения (NEE). Если до источника можно дойти и при выборке BSDF, вклад обеих стратегий взвешивается с учётом их плотностей вероятности (MIS). Для стекла теневой луч может возвращать цветное пропускание.
 
@@ -72,4 +74,4 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 ## Производительность
 
-Замеры проводились до обновления материалов и освещения Kitchen. В двух запусках Windows Release на RTX 5070 при 1920 × 1080, Native с Checkerboard, 1 SPP и лимитах 3 / 4 / 4 отскока время GPU по 95-му перцентилю в движении составило **25,61–26,79 мс** внутри Kitchen и **30,39–31,67 мс** у стекла. DLSS, Ray Reconstruction и генерация кадров были отключены. Для стабильных 40 кадров в секунду бюджет составляет 25 мс. В движении обе точки наблюдения пока выходят за него.
+В двух запусках Windows Release на RTX 5070 при 1920 × 1080, Native с Checkerboard, 1 SPP и лимитах 3 / 4 / 4 отскока время GPU по 95-му перцентилю в движении составило **25,61–26,79 мс** внутри Kitchen и **30,39–31,67 мс** у стекла. DLSS, Ray Reconstruction и генерация кадров были отключены. Обе позиции превысили бюджет **25 мс** для 40 кадров в секунду в этих запусках. Замеры относятся к ревизии до обновления материалов и освещения Kitchen. [Ревизия и протокол замеров](docs/performance.md)

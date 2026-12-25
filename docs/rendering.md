@@ -2,7 +2,9 @@
 
 # Inside a frame
 
-Start at the [URP renderer](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs). It owns the acceleration structure and camera resources. The [ray generation pass](../Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) records the loops over samples, path planes and bounces. The [ray generation shader](../Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace) handles intersections and terminal events.
+The custom URP renderer records the camera's RenderGraph and invokes the LucentPath render pass, which resolves camera settings from the Volume stack. The core renderer manages the acceleration structure and camera resources. [URP renderer](../Assets/LucentPath/Scripts/RenderPipeline/UrpRenderer/LucentPathUrpRenderer.cs) · [Render pass](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderPass.cs) · [Core renderer](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs)
+
+The ray generation pass records the loops over samples, path planes and bounces. The ray generation shader handles intersections and terminal events. [DXR dispatch](../Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) · [Ray generation](../Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace)
 
 ## From a camera sample to a pixel
 
@@ -22,7 +24,11 @@ flowchart TD
     G --> J
     B -->|Primary emission or sky| J
     J --> K[Resolve secondary guides]
-    K --> L[Reconstruct and present]
+    K --> L[Native temporal and spatial filtering]
+    K --> M[Streamline Ray Reconstruction]
+    L --> N[Native TAA or Unity DLSS]
+    N --> O[Present]
+    M --> O
 ```
 
 The diagram shows data dependencies. The main path and two reflection planes are dispatched in sequence. Each reuses the continuation machinery. A plane is a branch of light transport associated with a camera pixel.
@@ -87,7 +93,19 @@ The [accumulation kernels](../Assets/LucentPath/Shaders/Passes/LucentPathPass_Ac
 
 The [temporal implementation](../Assets/LucentPath/Shaders/LucentPathPass_AccumulateFrame.hlsl) evaluates previous samples and handles history rejection. The [à-trous filter](../Assets/LucentPath/Shaders/Passes/LucentPathPass_AtrousFilter.compute) reduces residual spatial noise. A wider filter can hide a rejection problem in a still image. Move past the window frame and watch newly visible pixels for several frames.
 
-For alternative reconstruction paths, follow [REBLUR resources](../Assets/LucentPath/Scripts/RenderPipeline/DXR/ReblurFrameResources.cs) or [Ray Reconstruction](../Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRStreamlineDlssRayReconstructionPass.cs). Always compare the active path in the [Rendering Debugger](running.md#native-setup).
+In normal Native output and Unity DLSS, the renderer can keep the direct contribution of a single directional light separate from the noisy signals. This applies to the primary surface and to transmission before a stochastic scatter. The contribution is added once during composition, after remodulation and firefly suppression. Native TAA can use valid motion from the object behind the glass on uniformly covered pixels. [Lighting split](../Assets/LucentPath/Shaders/LucentPathPass_LightAdvance.hlsl) · [Composition](../Assets/LucentPath/Shaders/Passes/LucentPathPass_AccumulateFrame.compute) · [TAA](../Assets/LucentPath/Shaders/Passes/LucentPathPass_Taa.compute)
+
+### 6. Choose the reconstruction output
+
+| Path | Input and output |
+| --- | --- |
+| Native | Uses the filtered lighting, with TAA when eligible. Adaptive sampling and checkerboard depend on the camera settings and renderer asset |
+| DLSS Super Resolution | Shades every pixel when the input resolution is reduced. Unity DLSS receives native filtered lighting, primary depth, motion and transparency and bias masks. Successful jittered SR can use LucentPath's output-resolution history for motion and stationary stabilization |
+| DLAA | Uses the Unity DLSS path at full input resolution. Configured adaptive and checkerboard sampling can still apply |
+| Ray Reconstruction | Uses dense path-traced signals and prepares Streamline guides before native temporal or spatial filtering |
+| REBLUR | Denoises compatible opaque diffuse and specular signals at 1 SPP. LucentPath handles the remaining signals and final composition |
+
+Unity DLSS receives the primary depth and can use a valid nonzero motion vector from a separate object behind glass. It runs without a preceding Native TAA pass. Check **Reconstruction Active** in the Rendering Debugger when comparing outputs. [DLSS inputs](../Assets/LucentPath/Shaders/Passes/LucentPathPass_PrepareBuffers.compute) · [Output history](../Assets/LucentPath/Shaders/Passes/LucentPathPass_Taa.compute) · [Streamline RR pass](../Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRStreamlineDlssRayReconstructionPass.cs) · [REBLUR resources](../Assets/LucentPath/Scripts/RenderPipeline/DXR/ReblurFrameResources.cs) · [Unity 6000.6 DLSS execution data](https://docs.unity.com/en-us/engine/6000.6/script-reference/unityengine/nvidia/dlsscommandexecutiondata) · [HLSL texture loads](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-to-load) · [NVIDIA Streamline RR](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_RR.md)
 
 ## Further reading
 

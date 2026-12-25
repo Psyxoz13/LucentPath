@@ -18,7 +18,7 @@ Open any frame at full resolution. Rendered in Unity Play Mode at 1920 × 1080.
 
 | [![Pendant reflected in polished marble](docs/images/kitchen-91efa7c/marble.png)](docs/images/kitchen-91efa7c/marble.png)<br>Pendant reflected in polished marble | [![Glass, satin plastic and ceramic](docs/images/kitchen-91efa7c/vase.png)](docs/images/kitchen-91efa7c/vase.png)<br>Glass, satin plastic and ceramic |
 | :--- | :--- |
-| [![Fine details and soft shadows](docs/images/kitchen-91efa7c/glass-plane-t5.png)](docs/images/kitchen-91efa7c/glass-plane-t5.png)<br>Fine details and soft shadows | [![Upholstery in side light](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Upholstery in side light |
+| [![Glass airplane](docs/images/kitchen-91efa7c/glass-plane-t5.png)](docs/images/kitchen-91efa7c/glass-plane-t5.png)<br>Glass airplane with a five-bounce transmission budget | [![Upholstery in side light](docs/images/kitchen-91efa7c/dining.png)](docs/images/kitchen-91efa7c/dining.png)<br>Upholstery in side light |
 
 ## Run Kitchen
 
@@ -30,7 +30,7 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 1. In Unity Hub, add the cloned folder that contains `Assets`, `Packages` and `ProjectSettings`. Open it with the [recorded Editor version](ProjectSettings/ProjectVersion.txt). Keep Git on your PATH for the [package dependencies](Packages/manifest.json).
 2. Open [Kitchen](Assets/Scenes/Kitchen.unity) and press **Play**. Click the Game view. Hold **RMB** to look around, use **WASD** to move and **Q / E** to descend or ascend. **Left Shift** speeds up movement and **Left Ctrl** slows it down.
-3. Open **Window → Analysis → Rendering Debugger → LucentPath**. Check **Reconstruction Active** and **Samples Per Pixel** for the game camera. The project starts in Native mode. See [native setup](docs/running.md#native-setup) to compare checkerboard and full-rate rendering.
+3. Open **Window → Analysis → Rendering Debugger → LucentPath**. Check **Reconstruction Requested**, **Reconstruction Active** and **Samples Per Pixel** for the game camera. To match the gallery's reconstruction method, select Native explicitly. [Native setup](docs/running.md#native-setup)
 
 ## What runs on the GPU
 
@@ -39,13 +39,13 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 | Visibility | DXR ray generation and closest-hit shaders, compacted continuation queues, inline shadow queries |
 | Light transport | Next-event estimation for analytic lights and the environment, multiple importance sampling, separate bounce budgets and Russian roulette |
 | Materials | OpenPBR-style surface parameters, rough reflection and transmission, coat, thin film, emission and subsurface scattering |
-| Native reconstruction | Signal-specific temporal accumulation and edge-aware à-trous filtering, with checkerboard and full-rate modes |
-| Optional integrations | [NRD REBLUR](Native/LucentPathReblur/README.md), DLSS Super Resolution, [Streamline Ray Reconstruction, Reflex and Frame Generation](Native/LucentPathStreamline/README.md) |
+| Native reconstruction | Signal-specific temporal accumulation and edge-aware à-trous filtering, with adaptive sampling, checkerboard and full-rate modes |
+| Optional integrations | [NRD REBLUR](Native/LucentPathReblur/README.md), DLSS Super Resolution and DLAA, [Streamline Ray Reconstruction, Reflex and Frame Generation](Native/LucentPathStreamline/README.md) |
 
 ## Explore the project
 
 - **Author a scene** with the [renderer and material guide](docs/running.md). Try [Lights](Assets/Scenes/Lights.unity) for direct lighting, [Mirror](Assets/Scenes/Mirror.unity) for reflections and [Glass](Assets/Scenes/Glass.unity) for transmission.
-- **Read the implementation** starting with the [URP renderer](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs), the [dispatch loop](Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) and the [ray generation shader](Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace).
+- **Read the implementation** from the URP RenderGraph entry point through camera rendering, dispatch and intersection. [URP renderer](Assets/LucentPath/Scripts/RenderPipeline/UrpRenderer/LucentPathUrpRenderer.cs) · [Camera rendering](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs) · [DXR dispatch](Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) · [Ray generation](Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace)
 - **Profile the frame** using the [Kitchen measurements and capture protocol](docs/performance.md). The published timings predate the material and lighting changes shown above.
 
 ## Scope

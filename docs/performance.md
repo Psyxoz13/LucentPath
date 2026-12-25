@@ -8,7 +8,7 @@ Moving from the kitchen island to the upper glass adds 3.6–6.1 ms to the 95th 
 
 Renderer [cb203c2](https://github.com/Psyxoz13/LucentPath/commit/cb203c21dca9b7549e24a2507fa335485d7a502b) · Windows x64 IL2CPP Release · Direct3D 12 · Unity 6000.6.9f1 · GeForce RTX 5070.
 
-[Kitchen](../Assets/Scenes/Kitchen.unity) at **1920 × 1080**, Native with checkerboard enabled, **1 SPP**, surface / reflection / transmission budgets **3 / 4 / 4**. DLSS, Ray Reconstruction and Frame Generation were off. These measurements predate the material and lighting changes in the [README](../README.md) screenshot. The current Volume profile overrides the bounce budgets to **2 / 3 / 4**. Restore **3 / 4 / 4** for comparisons with these runs.
+[Kitchen](../Assets/Scenes/Kitchen.unity) at **1920 × 1080**, Native with checkerboard enabled, **1 SPP**, surface / reflection / transmission budgets **3 / 4 / 4**. DLSS, Ray Reconstruction and Frame Generation were off. These measurements apply to the revision above. The current [Kitchen settings](running.md#volumes) and [gallery](../README.md#kitchen-gallery) describe a later workload.
 
 | Camera | Frames per run | Run 1 median | Run 1 P95 | Run 2 median | Run 2 P95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -22,6 +22,8 @@ P95 is the time at or below which 95% of the measured GPU frames completed. A 40
 ## Recreate the workload
 
 Use the [Windows player setup](running.md#windows-player) with Kitchen as the only scene, Frame Timing Stats enabled and the standard Unity player. Disable VSync and the frame cap. Leave the Editor on ShaderWarmup to reduce GPU memory pressure. Keep the player focused.
+
+For a comparison on the current checkout, select **Native** for both reconstruction and denoising, enable checkerboard, disable adaptive sampling and set **Light Paths** to **3 / 4 / 4** in **Renderer Defaults**. Check any scene Volume overrides and confirm the resolved **1 SPP** and bounce budgets in the debugger. Use the reference revision to reproduce the original scene and renderer.
 
 Disable [CameraControl](../Assets/Scripts/CameraControl.cs) for scripted motion. Use a vertical FOV of 60° and these world transforms. Quaternions use Unity's x, y, z, w order.
 
@@ -41,7 +43,7 @@ cameraTransform.SetPositionAndRotation(
 
 1. Warm up with three blocks in order — moving interior, moving glass, still interior.
 2. Number the routes **0** moving interior, **1** still interior, **2** moving glass, **3** still glass. Run `0 2 3 3 2 0 1 0 2 2 0 1 3 3 1 0 2 2 0`.
-3. Discard frames 0–89 of each block. Pool frames 90–179 by route. Use [FrameTimingManager](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/FrameTimingManager.html) for GPU time and record the actual frame interval separately. Check for missing or zero timings.
+3. Discard frames 0–89 of each block. Pool frames 90–179 by route. Use FrameTimingManager for GPU time and record the actual frame interval separately. Check for missing or zero timings. [Unity 6000.6 FrameTimingManager](https://docs.unity.com/en-us/engine/6000.6/script-reference/unityengine/frametimingmanager)
 4. Calculate the median and 95th percentile per route. Repeat in a fresh player process. For a change smaller than the spread between launches, alternate A/B/B/A and B/A/A/B in one build. Reject a comparison if focus, resolution or the active reconstruction path changes.
 
 ## Which pass got slower?
