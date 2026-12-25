@@ -39,8 +39,10 @@ MonoBehaviour:
   CompositeShader: {fileID: 4800000, guid: d7fa379bcc777e5459726595420f6189, type: 3}
   FxaaShader: {fileID: 4800000, guid: db4c1057661b423c9a1c952c77de53fd, type: 3}
   BloomShader: {fileID: 4800000, guid: 7d017dfa7245498cadf919d37062e3d6, type: 3}
+  WaterShader: {fileID: 4800000, guid: ce18bd285debf364ab0e0409193fb226, type: 3}
+  FoliageShader: {fileID: 4800000, guid: fe0c8db10d7d95149a7d6776867b3166, type: 3}
   DlssSettings:
-    Quality: 0
+    Quality: 1
     IsSceneViewAllowed: 1
     IsDisableWhenDebugViewIsEnabled: 1
     IsFallbackToNativeWhenUnavailable: 0
@@ -74,8 +76,8 @@ MonoBehaviour:
   StreamlineSettings:
     ReflexMode: 0
     FrameGeneration: 0
-    IsStreamlineEnabled: 0
-    IsDlssRayReconstructionEnabled: 0
+    IsStreamlineEnabled: 1
+    IsDlssRayReconstructionEnabled: 1
     IsSceneViewAllowed: 1
     IsFallbackToUnityDlssOrNative: 0
     IsWarnWhenUnavailable: 1

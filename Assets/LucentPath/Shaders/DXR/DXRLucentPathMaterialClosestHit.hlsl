@@ -44,9 +44,18 @@ float2 GetLucentPathRayTracingUv(AttributeData attributes)
     return uv0 * barycentrics.x + uv1 * barycentrics.y + uv2 * barycentrics.z;
 }
 
+#if !defined(LUCENT_WATER)
 float GetLucentPathRayTracingBaseAlpha(AttributeData attributes)
 {
     float2 uv = GetLucentPathRayTracingUv(attributes) * _BaseMap_ST.xy + _BaseMap_ST.zw;
+#if defined(LUCENT_FOLIAGE)
+    float coverage = SAMPLE_TEXTURE2D_LOD(_CoverageMap, sampler_BaseMap, uv, 0.0).r;
+    float alpha = _BaseColor.a;
+    [branch]
+    if (_LucentSkipBaseAlpha == 0.0 && coverage != 0.0)
+        alpha *= SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0.0).a;
+    return saturate(alpha * coverage);
+#else
     float alpha = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0.0).a * _BaseColor.a;
 #if defined(LUCENT_PATH_OPENPBR_SHADER)
     alpha *= _OpenPbrGeometryOpacity;
@@ -54,7 +63,9 @@ float GetLucentPathRayTracingBaseAlpha(AttributeData attributes)
         alpha *= SAMPLE_TEXTURE2D_LOD(_CoverageMap, sampler_BaseMap, uv, 0.0).r;
 #endif
     return saturate(alpha);
+#endif
 }
+#endif
 
 float3 GetLucentPathRayTracingWorldNormal(float3 normalOS, float3 worldRayDirection)
 {
@@ -92,7 +103,9 @@ float3 GetLucentPathRayTracingObjectPosition(
 
 bool HasLucentPathPreviousObjectMotion()
 {
-#if defined(UNITY_PREV_MATRIX_M)
+#if defined(UNITY_INSTANCING_ENABLED)
+    return true;
+#elif defined(UNITY_PREV_MATRIX_M)
     return unity_MotionVectorsParams.y != 0.0 && unity_MotionVectorsParams.w != 0.0;
 #else
     return false;
@@ -133,7 +146,7 @@ GpuSurfaceHit EvaluateLucentPathRayTracingSurface(AttributeData attributes, floa
     float3 worldHitPosition = WorldRayOrigin() + rayDirection * hitDistance;
     uint footprint = 0u;
     float baseLod = -16.0;
-#if defined(LUCENT_PATH_OPENPBR_SHADER)
+#if defined(LUCENT_PATH_OPENPBR_SHADER) && !defined(LUCENT_WATER)
     float2 du = v1.uv0 - v0.uv0;
     float2 dv = v2.uv0 - v0.uv0;
     float uvArea = abs(du.x * dv.y - du.y * dv.x);
@@ -145,7 +158,9 @@ GpuSurfaceHit EvaluateLucentPathRayTracingSurface(AttributeData attributes, floa
     baseLod = logWidth + 0.5 * log2(max(abs(_BaseMap_ST.x * _BaseMap_ST.y), 1e-12));
 #endif
 
-#if defined(LUCENT_PATH_SURFACE_FROM_SCRATCH)
+#if defined(LUCENT_WATER)
+    float3 normal = LucentMotionNormal(shadingNormalBase, worldHitPosition);
+#elif defined(LUCENT_PATH_SURFACE_FROM_SCRATCH)
     float3 normal = shadingNormalBase;
 #else
     float2 uvBase = uvRaw * _BaseMap_ST.xy + _BaseMap_ST.zw;
@@ -155,6 +170,9 @@ GpuSurfaceHit EvaluateLucentPathRayTracingSurface(AttributeData attributes, floa
     float4 normalSample = SAMPLE_TEXTURE2D_LOD(_BumpMap, sampler_BumpMap, uvBase, bumpLod);
     float3 normalTS = UnpackLucentPathRayTracingNormal(normalSample, _BumpScale);
     float3 normal = LucentPathRayTracingSafeNormalize(tangent * normalTS.x + bitangent * normalTS.y + shadingNormalBase * normalTS.z, shadingNormalBase);
+#if defined(LUCENT_FOLIAGE)
+    normal = LucentMotionNormal(normal, worldHitPosition);
+#endif
     if (dot(normal, geomNormal) < 0.0)
         normal = -normal;
 #endif
@@ -187,6 +205,7 @@ GpuSurfaceHit EvaluateLucentPathRayTracingSurface(AttributeData attributes, floa
 
     if (HasLucentPathPreviousObjectMotion())
     {
+        UNITY_SETUP_INSTANCE_ID
         float3 prevWorldHitPosition = mul(UNITY_PREV_MATRIX_M, float4(objectHitPosition, 1.0)).xyz;
         surfaceHit.prevPosition = prevWorldHitPosition;
         flags |= SURFACE_HIT_FLAG_PREV_POSITION_VALID;
@@ -232,8 +251,13 @@ void ClosestHitMain(inout RayPayload payload : SV_RayPayload, AttributeData attr
     GpuSurfaceHit surfaceHit = EvaluateLucentPathRayTracingSurface(attributes, rayDirection, hitDistance, GetRayPayloadRayType(payload));
     PackHitPayload(payload, surfaceHit);
     SetRayPayloadGeometryIndex(payload, GeometryIndex());
+#if defined(LUCENT_PATH_OPENPBR_SHADER)
+    if (_OpenPbrTransmissionWeight <= 1e-4 && InstanceID() <= 0xFFFFFu && GeometryIndex() <= 0xFFu)
+        payload.g6 |= LUCENT_PAYLOAD_OPAQUE_BLOCKER;
+#endif
 }
 
+#if !defined(LUCENT_WATER)
 [shader("anyhit")]
 void AnyHitMain(inout RayPayload payload : SV_RayPayload, AttributeData attributes : SV_IntersectionAttributes)
 {
@@ -255,4 +279,5 @@ void AnyHitMain(inout RayPayload payload : SV_RayPayload, AttributeData attribut
 #endif
 }
 
+#endif
 #endif

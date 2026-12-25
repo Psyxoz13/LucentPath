@@ -48,8 +48,9 @@ int _UseCompactPaths;
 int _WritePrimaryGuides;
 int _WritePrimaryGuidesThisDispatch;
 
-void WriteMaterialCache(GpuSurfaceHit surfaceHit, uint geometryIndex)
+void WriteMaterialCache(GpuSurfaceHit surfaceHit, RayPayload payload)
 {
+    uint geometryIndex = GetRayPayloadGeometryIndex(payload);
     if (_MaterialCacheCapacity <= 0)
         return;
 
@@ -73,7 +74,8 @@ void WriteMaterialCache(GpuSurfaceHit surfaceHit, uint geometryIndex)
         (_LucentPackIor8(ResolveMaterialIor(row.iors.z)) << 16) |
         (_LucentPackSignedUnorm8(clamp(row.iors.w, -1.0, 1.0)) << 24);
     entry.z = _LucentPackHalf2(max(row.conductorEtaThinFilmThickness.w, 0.0), max(row.conductorKTransmissionDepth.w, 0.0));
-    entry.w = surfaceHit.flagsMaterial & ~SURFACE_HIT_FLAG_PREV_POSITION_VALID;
+    entry.w = (payload.g6 & LUCENT_PAYLOAD_OPAQUE_BLOCKER) != 0u
+        ? LucentOpaqueBlockerKey(surfaceHit.instanceId, geometryIndex) : 0u;
     _MaterialCache[instanceIndex] = entry;
 }
 
@@ -925,7 +927,7 @@ void DxrResolvePath(uint2 pixelIndex, uint pathIndex, inout PathState state, Ray
 
     if (hit.didHit != 0u)
     {
-        WriteMaterialCache(surfaceHit, GetRayPayloadGeometryIndex(payload));
+        WriteMaterialCache(surfaceHit, payload);
         surface = GetSurface(surfaceHit, ray);
     }
 
@@ -1050,7 +1052,7 @@ void DxrTraceAndResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState 
 
     if (hit.didHit != 0u)
     {
-        WriteMaterialCache(surfaceHit, GetRayPayloadGeometryIndex(payload));
+        WriteMaterialCache(surfaceHit, payload);
     }
 
     if (hit.didHit != 0u)
@@ -1129,7 +1131,7 @@ void TraceSecondDeltaVertex(uint pathIndex, inout PathState state)
         return;
     }
 
-    WriteMaterialCache(surfaceHit, GetRayPayloadGeometryIndex(payload));
+    WriteMaterialCache(surfaceHit, payload);
     _HitGBuffer[pathIndex] = PackStoredHit(surfaceHit);
     _PathDistances[pathIndex] = _PathDistances[pathIndex] + hit.t;
 }

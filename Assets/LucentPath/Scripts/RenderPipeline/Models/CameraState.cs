@@ -98,6 +98,7 @@ namespace LucentPath.Rendering
         public ComputeBuffer BootstrapActiveIndicesBuffer;
         public ComputeBuffer RadianceCacheBuffer;
         public ComputeBuffer DeltaReflectionPrimaryHitsBuffer;
+        public GraphicsBuffer ShadowReplayArgsBuffer;
         public GraphicsBuffer DispatchArgsBuffer;
         public ComputeBuffer AdaptiveSamples;
         public int AdaptiveBudget;

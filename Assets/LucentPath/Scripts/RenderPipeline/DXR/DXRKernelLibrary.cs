@@ -130,6 +130,9 @@ namespace LucentPath.Rendering
 
             var compactCompute = _pipelineResources.Asset.CompactPathsCompute;
 
+            _pipelineResources.ClearShadowKeys = compactCompute != null
+                ? FindKernel(compactCompute, "Clear Shadow Keys", "CSClearShadowKeys")
+                : default;
             _pipelineResources.ClearPathArgs = compactCompute != null
                 ? FindKernel(compactCompute, "Clear Path Args", "CSClearPathArgs")
                 : default;

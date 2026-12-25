@@ -33,6 +33,7 @@ namespace LucentPath.Rendering
         public ComputeKernel BeginPathReuse;
         public ComputeKernel FinishPathReuse;
         public ComputeKernel ResolvePathReuse;
+        public ComputeKernel ClearShadowKeys;
         public ComputeKernel ClearPathArgs;
         public ComputeKernel CompactPaths;
         public ComputeKernel CompactSurvivingPaths;

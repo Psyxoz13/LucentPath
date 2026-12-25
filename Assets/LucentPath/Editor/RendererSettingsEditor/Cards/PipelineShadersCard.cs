@@ -58,6 +58,12 @@ namespace LucentPath.EditorUi.RendererSettings
                 value => asset.BsdfMultiScatterBakeCompute = value,
                 "Bakes GGX directional + average albedo LUTs for Turquin 2019 multi-scatter compensation. Assign LucentPath/Shaders/Bsdf/BsdfMultiScatterBake.compute.");
 
+            AddObjectField(parent, "Water Shader", () => asset.WaterShader, value => asset.WaterShader = value,
+                "OpenPBR water with animated flow normals for raster and DXR.");
+
+            AddObjectField(parent, "Foliage Shader", () => asset.FoliageShader, value => asset.FoliageShader = value,
+                "OpenPBR cutout foliage with wind-driven normal flutter.");
+
             AddObjectField(parent, "Composite Shader", () => asset.CompositeShader, value => asset.CompositeShader = value,
                 "Fullscreen shader that presents the final path-traced result.");
 

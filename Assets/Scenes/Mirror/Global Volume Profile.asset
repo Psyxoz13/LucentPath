@@ -76,13 +76,13 @@ MonoBehaviour:
   active: 1
   Mode:
     m_OverrideState: 1
-    m_Value: 4
+    m_Value: 2
   Look:
     m_OverrideState: 0
     m_Value: 2
   DefaultContrastLut:
-    m_OverrideState: 0
-    m_Value: {fileID: 0}
+    m_OverrideState: 1
+    m_Value: {fileID: -2495563276654253896, guid: a993a849614e4b64eb327e6ef2195d3e, type: 3}
   ApplyInSceneView:
     m_OverrideState: 1
     m_Value: 1

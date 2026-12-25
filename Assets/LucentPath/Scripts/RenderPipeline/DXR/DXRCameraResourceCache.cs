@@ -391,6 +391,11 @@ namespace LucentPath.Rendering
                 16,
                 sizeof(uint));
 
+            state.ShadowReplayArgsBuffer = new GraphicsBuffer(
+                GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured,
+                3,
+                sizeof(uint));
+
             state.DeltaReflectionArgsBuffer = new GraphicsBuffer(
                 GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured,
                 3,
@@ -1023,6 +1028,9 @@ namespace LucentPath.Rendering
             ReleaseBuffer(ref state.BootstrapActiveIndicesBuffer);
             ReleaseBuffer(ref state.DeltaReflectionPrimaryHitsBuffer);
             ReleaseBuffer(ref state.RadianceCacheBuffer);
+
+            state.ShadowReplayArgsBuffer?.Release();
+            state.ShadowReplayArgsBuffer = null;
 
             if (state.DispatchArgsBuffer != null)
             {

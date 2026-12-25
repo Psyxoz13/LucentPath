@@ -36,6 +36,7 @@ namespace LucentPath.Rendering
         private readonly DistantLightIndexBuffer _distantLightIndices = new();
         private readonly MultiScatterLut _msLut = new();
         private readonly DXRMaterialTable _materialTable = new();
+        private readonly UnityEngine.Rendering.Universal.LucentPathInstanceBatches _batches = new();
         private RayTracingAccelerationStructure _rtas;
 
         private RayTracingInstanceCullingConfig _rtasCullingConfig;
@@ -336,6 +337,7 @@ namespace LucentPath.Rendering
             var prevCameraJitterUv = state.IsValid ? state.LastCameraJitterUv : cameraJitterUv;
 
             float pixelWidth = 2f / (Mathf.Max(1, dlssPlan.InputHeight) * Mathf.Max(Mathf.Abs(camera.projectionMatrix.m11), 1e-6f));
+            cmd.SetGlobalFloat(PipelineShaderProperties.MotionTimeProperty, Application.isPlaying ? Time.time : 0f);
             cmd.SetGlobalVector("_LucentPixelSpread", new Vector4(camera.orthographic ? 0f : pixelWidth,
                 camera.orthographic ? pixelWidth : 0f, _resources.FrameIndex & 65535, 0f));
             cmd.SetGlobalVector(PipelineShaderProperties.CameraJitterUvProperty, cameraJitterUv);
@@ -378,6 +380,7 @@ namespace LucentPath.Rendering
                 PipelineShaderProperties.CameraMotionOnlyProperty, Application.isPlaying ? 0 : 1);
 
             _materialTable.Update(rtasCullingResults.materialsCRC);
+            _batches.Apply(_rtas, ref _rtasCullingConfig, _materialTable.Revision);
             cmd.BuildRayTracingAccelerationStructure(_rtas);
             EnsureMaterialCache();
 
@@ -1185,7 +1188,7 @@ namespace LucentPath.Rendering
         {
             var config = new RayTracingInstanceCullingConfig
             {
-                flags = RayTracingInstanceCullingFlags.ComputeMaterialsCRC
+                flags = RayTracingInstanceCullingFlags.ComputeMaterialsCRC | RayTracingInstanceCullingFlags.EnableMeshLOD
             };
 
             config.subMeshFlagsConfig.opaqueMaterials = RayTracingSubMeshFlags.Enabled | RayTracingSubMeshFlags.ClosestHitOnly;
@@ -1364,6 +1367,7 @@ namespace LucentPath.Rendering
                 _rtas = null;
             }
 
+            _batches.Dispose();
             _skyboxBaker.Dispose();
             _envImportance.Dispose();
             _distantLightIndices.Dispose();

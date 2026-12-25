@@ -206,6 +206,8 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     PathSampler pathSample = CreatePathSampler(pixel, (uint) _CurrentSampleIndex);
     float3 wo = -ray.direction;
     LobeSet set = ComputeLobeSet(surface);
+    bool isDelta = IsDeltaSurface(surface);
+    bool canSampleDirect = !isDelta && SelectableLobeCount(set) > 0u;
     ShadingFrame frame = ComputeShadingFrame(surface);
     OrientShadingFrameForView(frame, wo);
     if (state.depth == 0u)
@@ -218,7 +220,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 #if !defined(LUCENT_PATH_SHADE_ADVANCE_ONLY)
     uint signalKind = GetPathSignalKind(state);
 
-    if (!IsDeltaSurface(surface) && SelectableLobeCount(set) > 0u)
+    if (canSampleDirect)
     {
         bool separateDistant = _SeparateDistantLighting != 0 && _DistantLightCount == 1;
         float3 distantLighting;
@@ -228,6 +230,10 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
             float3 reflectionContribution;
             float3 transmissionContribution;
             EstimateDirectLightingSplitWithBSDF(pixel, surface, frame, set, wo, pathSample, state.depth, separateDistant, distantLighting, surfaceContribution, reflectionContribution, transmissionContribution);
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+            if (!CommitShadowQuery(pixel))
+                return;
+#endif
             if (separateDistant)
                 _ShadowGuide2[pixel].yzw += state.throughput * distantLighting;
             AccumulateFrameSurfaceSignal(pixel, state.throughput * surfaceContribution, state.depth);
@@ -248,6 +254,10 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
             bool separateTransmission = separateDistant && signalKind == PATH_SIGNAL_TRANSMISSION &&
                 (state.flags & PATH_FLAG_STOCHASTIC_SCATTER) == 0u;
             float3 localDirect = EstimateDirectLightingWithBSDF(pixel, surface, frame, set, wo, pathSample, state.depth, shadowChannel, separateTransmission, distantLighting);
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+            if (!CommitShadowQuery(pixel))
+                return;
+#endif
             if (separateTransmission)
             {
                 float3 combined = localDirect + distantLighting;
@@ -278,8 +288,8 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     bool isPreviousVertexScattering = state.depth > 0u && WasPreviousBounceSpecular(state) == false;
     bool previousEnvNee = HadEnvNeeAtPrevVertex(state);
     bool previousSurfelNee = HadSurfelNeeAtPrevVertex(state);
-    SetEnvNeeAtPrevVertex(state, _EnvNeeEnabled != 0 && _EnvSamplingReady != 0 && _SkyObjectLighting != 0 && !IsDeltaSurface(surface) && SelectableLobeCount(set) > 0u);
-    SetSurfelNeeAtPrevVertex(state, _EmissiveSurfelNeeEnabled != 0 && !IsDeltaSurface(surface) && SelectableLobeCount(set) > 0u && SurfelGuideCandidateCount() > 0u);
+    SetEnvNeeAtPrevVertex(state, _EnvNeeEnabled != 0 && _EnvSamplingReady != 0 && _SkyObjectLighting != 0 && canSampleDirect);
+    SetSurfelNeeAtPrevVertex(state, _EmissiveSurfelNeeEnabled != 0 && canSampleDirect && SurfelGuideCandidateCount() > 0u);
 
     if (_SubsurfaceEnabled != 0 && IsSubsurfaceSurface(surface) && IsThinWalledTranslucentSurface(surface) == false)
     {
@@ -339,7 +349,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     bool guideTrusted = false;
     float guideBins[GuideFieldBinCount];
     float guideTotal;
-    if (_RadianceCacheEnabled != 0 && state.depth >= (uint)_RadianceCacheMinDepth && !IsDeltaSurface(surface))
+    if (_RadianceCacheEnabled != 0 && state.depth >= (uint)_RadianceCacheMinDepth && !isDelta)
     {
         SpatialHashKey guideSampleKey = SpatialHashComputeKeyJittered(surface.position, _CameraWorldPos.xyz, _RadianceCacheBaseCellSize, _RadianceCacheLodScale, (uint)_RadianceCacheCapacity, SpatialHashJitter(pathSample.pixelSeed, pathSample.sampleIndex, state.depth));
         guideTrusted = GuideFieldFetch(_RadianceCache, (uint)_RadianceCacheCapacity, guideSampleKey, (uint)_RadianceCacheMinSamples, guideBins, guideTotal);
@@ -388,7 +398,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     }
 
     bool forcedDelta = allowedLobeFlags == BXDF_FLAG_REFLECTION || allowedLobeFlags == BXDF_FLAG_TRANSMISSION;
-    if ((sampleFlags & BXDF_FLAG_SPECULAR) == 0u || (!forcedDelta && (!IsDeltaSurface(surface) || SurfaceHasTransmissionSignal(surface))))
+    if ((sampleFlags & BXDF_FLAG_SPECULAR) == 0u || (!forcedDelta && (!isDelta || SurfaceHasTransmissionSignal(surface))))
         state.flags |= PATH_FLAG_STOCHASTIC_SCATTER;
 
     state.throughput *= weight;
@@ -418,7 +428,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
         state.throughput /= p;
     }
 
-    bool isNeeTransparentTransmission = isPreviousVertexScattering && IsDeltaSurface(surface) && (sampleFlags & BXDF_FLAG_TRANSMISSION) != 0u && (sampleFlags & BXDF_FLAG_SPECULAR) != 0u;
+    bool isNeeTransparentTransmission = isPreviousVertexScattering && isDelta && (sampleFlags & BXDF_FLAG_TRANSMISSION) != 0u && (sampleFlags & BXDF_FLAG_SPECULAR) != 0u;
 
     if (isNeeTransparentTransmission)
     {

@@ -23,7 +23,7 @@ namespace LucentPath.EditorUi.RendererSettings
             AddToggleField(parent, "Alpha-Tested Shadows",
                 () => pathTracingSettings.IsAlphaTestedShadowTracing,
                 value => pathTracingSettings.IsAlphaTestedShadowTracing = value,
-                "Use DXR any-hit for masked shadows across the scene. This can significantly increase GPU time. Off keeps compute lighting and skips non-opaque shadow blockers.");
+                "Resolve masked shadows and full dielectric transmission in DXR for paths that require material evaluation. Off skips masked blockers and uses cached transmission.");
 
             AddIntSliderField(parent, "Light NEE RIS Candidates",
                 () => pathTracingSettings.LightNeeRisCandidates, value => pathTracingSettings.LightNeeRisCandidates = value, 1, 32,

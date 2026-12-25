@@ -29,6 +29,7 @@ namespace LucentPath.Rendering
         private const uint RowFlagRoughnessFloor = 8u;
         private const uint RowFlagComplex = 16u;
         private const uint RowFlagSubsurfaceUseBaseMap = 32u;
+        private const uint RowFlagEnvironment = 64u;
 
         private static readonly int _lucentMaterialIndexProperty = Shader.PropertyToID("_LucentMaterialIndex");
         private static readonly int _lucentMaterialTableProperty = Shader.PropertyToID("_LucentMaterialTable");
@@ -206,8 +207,43 @@ namespace LucentPath.Rendering
             return (material.HasProperty(name) ? material.GetColor(name) : fallback).linear;
         }
 
+        private static GpuMaterialRow BuildEnvironmentRow(Material material, uint baseLayer, bool water)
+        {
+            var row = BuildDefaultRow();
+            row.MaterialModel = 5u;
+            row.RowFlags = RowFlagOpenPbr | RowFlagComplex | RowFlagEnvironment;
+            row.ScalarsA.z = material.GetFloat("_OpenPbrSpecularRoughness");
+
+            if (water)
+            {
+                var tint = GetColor(material, "_WaterColor", Color.white);
+                row.BaseColorFactor = GetColor(material, "_WaterBodyColor", Color.white);
+                row.TransmissionColorWeight = new Vector4(tint.r, tint.g, tint.b,
+                    1f - Mathf.Clamp01(material.GetFloat("_WaterTurbidity")));
+                row.ConductorKTransmissionDepth.w = Mathf.Max(.01f, material.GetFloat("_WaterDepth"));
+                row.Iors.x = material.GetFloat("_OpenPbrSpecularIOR");
+                return row;
+            }
+
+            row.RowFlags |= RowFlagThinWalled | RowFlagSubsurfaceUseBaseMap;
+            row.BaseColorFactor = GetColor(material, "_BaseColor", Color.white);
+            row.LayerBase = baseLayer;
+            row.BaseMapST = GetTextureTransform(material, "_BaseMap");
+            row.BaseLogScale = .5f * Mathf.Log(Mathf.Max(Mathf.Abs(row.BaseMapST.x * row.BaseMapST.y), 1e-12f), 2f);
+            row.SpecularColorWeight.w = material.GetFloat("_OpenPbrSpecularWeight");
+            row.Iors.w = 2f * Mathf.Clamp01(material.GetFloat("_LeafForwardFraction")) - 1f;
+            var scatter = GetColor(material, "_LeafScatterColor", Color.white);
+            row.SubsurfaceColorWeight = new Vector4(scatter.r, scatter.g, scatter.b,
+                Mathf.Clamp01(material.GetFloat("_LeafScatterWeight")));
+            return row;
+        }
+
         private GpuMaterialRow BuildRow(Material material, uint baseLayer, uint materialMapLayer, uint emissionLayer)
         {
+            bool water = material.HasProperty("_WaterDepth");
+            if (water || material.HasProperty("_LeafScatterWeight"))
+                return BuildEnvironmentRow(material, baseLayer, water);
+
             var row = new GpuMaterialRow();
             var openPbr = material.HasProperty("_OpenPbrBaseWeight");
 

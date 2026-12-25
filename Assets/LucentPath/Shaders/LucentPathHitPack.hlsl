@@ -160,6 +160,11 @@ bool _LucentUnpackBool8(uint p)
     return (p & 0xFFu) > 127u;
 }
 
+uint LucentOpaqueBlockerKey(uint instanceId, uint geometryIndex)
+{
+    return 0x80000000u | (instanceId << 8u) | geometryIndex;
+}
+
 uint _LucentMaterialCacheSlot(uint instanceId, uint geometryIndex, int capacity)
 {
     if (capacity <= 0)

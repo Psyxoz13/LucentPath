@@ -3,7 +3,13 @@
 #pragma multi_compile _ LUCENT_SHADE_SIMPLE
 #pragma multi_compile_local _ LUCENT_NEE_SINGLE_ANALYTIC
 #pragma multi_compile_local _ LUCENT_NEE_WAVE_ENVIRONMENT
-#pragma multi_compile_local _ LUCENT_ENVIRONMENT_PRESAMPLED
+#pragma multi_compile_local _ LUCENT_ENVIRONMENT_PRESAMPLED LUCENT_SHADOW_REPLAY
+#if defined(LUCENT_SHADOW_REPLAY) && defined(LUCENT_PATH_SHADE_NEE_ONLY)
+#define LUCENT_CLASSIFY_SHADOWS 1
+#include "../LucentPathWaveAppend.hlsl"
+RWStructuredBuffer<uint> _ShadowReplayPaths;
+RWStructuredBuffer<uint> _ShadowReplayArgs;
+#endif
 #pragma require inlineraytracing
 #pragma only_renderers d3d11 metal vulkan
 #define LUCENT_DXR_ONLY 1
@@ -80,6 +86,11 @@ void CSShadeNee(uint3 id : SV_DispatchThreadID)
     hit.t = surfaceHit.t;
 
     LightAdvanceBody(pixel, state, hit, surfaceHit, stored.reserved, false);
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+    uint slot = LucentWaveAppendSlot(_ShadowReplayArgs, 0u, _needsShadowReplay);
+    if (_needsShadowReplay)
+        _ShadowReplayPaths[slot] = pathIndex;
+#endif
 }
 
 #else

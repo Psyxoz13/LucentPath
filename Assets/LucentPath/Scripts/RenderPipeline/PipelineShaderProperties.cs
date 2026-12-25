@@ -6,6 +6,7 @@ namespace LucentPath.Rendering
     internal static class PipelineShaderProperties
     {
         public static readonly Vector4 FullScreenBlitScaleBias = new(1f, 1f, 0f, 0f);
+        public static readonly int MotionTimeProperty = Shader.PropertyToID("_LucentMotionTime");
         public static readonly int WidthProperty = Shader.PropertyToID("_Width");
         public static readonly int HeightProperty = Shader.PropertyToID("_Height");
         public static readonly int LightCountProperty = Shader.PropertyToID("_LightCount");

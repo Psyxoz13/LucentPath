@@ -561,6 +561,79 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
 StructuredBuffer<uint4> _MaterialCache;
 int _MaterialCacheCapacity;
 
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+static bool _needsShadowReplay = false;
+static float4 _pendingBlocker = 0.0;
+static uint _pendingInstance = 0u;
+static float3 _pendingPosition = 0.0;
+static uint _pendingChannel = 0u;
+static float _pendingVisibility = 0.0;
+
+void RecordShadowChannel(uint2 pixel, uint channel, float value)
+{
+    if (_pendingChannel == 0u)
+    {
+        _pendingChannel = channel;
+        _pendingVisibility = value;
+    }
+}
+
+bool CommitShadowQuery(uint2 pixel)
+{
+    if (_needsShadowReplay)
+        return false;
+    if (_pendingBlocker.w > 0.0)
+    {
+        float2 uv = RemoveCameraJitterFromUv((float2(pixel) + 0.5) / float2(_Width, _Height));
+        _ShadowGuide0[pixel] = float4(-_pendingBlocker.xyz, GetSystemShadowHistoryViewDepth(_pendingPosition));
+        _ShadowGuide1[pixel] = float4(uv - ProjectSystemShadowHistoryWorldToUv(_pendingPosition), (float)_pendingInstance, 0.0);
+        _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
+        _FrameShadowSum[pixel].x += 1.0;
+    }
+    if (_pendingChannel != 0u)
+        SetFrameShadowChannel(pixel, _pendingChannel, _pendingVisibility);
+    return true;
+}
+
+float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveTraversal, bool writeShadowGuide, inout uint seed, out float3 transmittedDirection, out float3 sourceAirOrigin)
+{
+    RayDesc ray;
+    ray.Origin = shadowRay.origin;
+    ray.Direction = SafeNormalize(shadowRay.direction, float3(0.0, 1.0, 0.0));
+    ray.TMin = max(_SurfaceBias, EPSILON);
+    ray.TMax = max(shadowRay.maxDistance, EPSILON);
+    transmittedDirection = ray.Direction;
+    sourceAirOrigin = ray.Origin;
+    if (_needsShadowReplay)
+        return 0.0;
+
+    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+    query.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_NONE, 0xFF, ray);
+    if (query.Proceed())
+    {
+        _needsShadowReplay = true;
+        return 0.0;
+    }
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        return 1.0;
+
+    uint instanceId = query.CommittedInstanceID();
+    uint geometry = query.CommittedGeometryIndex();
+    uint slot = _LucentMaterialCacheSlot(instanceId, geometry, _MaterialCacheCapacity);
+    if (instanceId > 0xFFFFFu || geometry > 0xFFu || _MaterialCache[slot].w != LucentOpaqueBlockerKey(instanceId, geometry))
+    {
+        _needsShadowReplay = true;
+        return 0.0;
+    }
+    if (writeShadowGuide)
+    {
+        _pendingBlocker = float4(ray.Direction, 1.0);
+        _pendingPosition = ray.Origin + ray.Direction * query.CommittedRayT();
+        _pendingInstance = instanceId;
+    }
+    return 0.0;
+}
+#else
 float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveTraversal, bool writeShadowGuide, inout uint seed, out float3 transmittedDirection, out float3 sourceAirOrigin)
 {
     float3 direction = SafeNormalize(shadowRay.direction, float3(0.0, 1.0, 0.0));
@@ -662,10 +735,15 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
 
     return float3(0.0, 0.0, 0.0);
 }
+#endif
 
 #endif
 
 
+
+#if !defined(LUCENT_CLASSIFY_SHADOWS)
+#define RecordShadowChannel SetFrameShadowChannel
+#endif
 
 float ShadowTerminatorTerm(float3 geomN, float3 shadingN, float3 w)
 {
@@ -773,9 +851,9 @@ DirectLightingContext PrepareDirectLightingContextWithBSDF(uint2 pixel, SurfaceD
     {
         float shadowVisibility = EncodeShadowVisibility(1.0 - saturate(Max3(shadowTransmission)));
         if (shadowChannel == 1u && !ShadowVisibilitySampled(_FrameShadowSum[pixel].g))
-            SetFrameShadowChannel(pixel, 1u, shadowVisibility);
+            RecordShadowChannel(pixel, 1u, shadowVisibility);
         else if (shadowChannel == 2u && !ShadowVisibilitySampled(_FrameShadowSum[pixel].b))
-            SetFrameShadowChannel(pixel, 2u, shadowVisibility);
+            RecordShadowChannel(pixel, 2u, shadowVisibility);
     }
 #endif
     if (Max3(shadowTransmission) <= 1e-6)
@@ -956,9 +1034,9 @@ void EstimateAnalyticDirectLightingRis(
     {
         float shadowVisibility = EncodeShadowVisibility(1.0 - saturate(Max3(shadowTransmission)));
         if (shadowChannel == 1u && !ShadowVisibilitySampled(_FrameShadowSum[pixel].g))
-            SetFrameShadowChannel(pixel, 1u, shadowVisibility);
+            RecordShadowChannel(pixel, 1u, shadowVisibility);
         else if (shadowChannel == 2u && !ShadowVisibilitySampled(_FrameShadowSum[pixel].b))
-            SetFrameShadowChannel(pixel, 2u, shadowVisibility);
+            RecordShadowChannel(pixel, 2u, shadowVisibility);
     }
 #endif
     if (Max3(shadowTransmission) <= 1e-6)
@@ -998,9 +1076,19 @@ bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out f
     rayDesc.TMin = max(_SurfaceBias, EPSILON);
     rayDesc.TMax = max(_BounceMaxDistance, EPSILON);
 
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rayQuery;
+    rayQuery.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_NONE, 0xFF, rayDesc);
+    if (rayQuery.Proceed())
+    {
+        _needsShadowReplay = true;
+        return false;
+    }
+#else
     RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_CULL_NON_OPAQUE> rayQuery;
     rayQuery.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, rayDesc);
     rayQuery.Proceed();
+#endif
     if (rayQuery.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
     instanceId = rayQuery.CommittedInstanceID();
@@ -1025,6 +1113,10 @@ void EstimateSurfelDirectLighting(
     reflectionContribution = 0.0;
     transmissionContribution = 0.0;
 
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+    if (_needsShadowReplay)
+        return;
+#endif
     if (_EmissiveSurfelNeeEnabled == 0 || SelectableLobeCount(set) == 0u)
         return;
 
@@ -1040,31 +1132,16 @@ void EstimateSurfelDirectLighting(
     float2 uCone = float2(UintToFloat01(Hash(candHash)), UintToFloat01(Hash(candHash ^ 0x68E31DA4u)));
 
     float3 dir;
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY)
     uint candidateCount;
     float totalPower;
     if (!SampleSurfelGuideDirection(surface.position, uSelect, uCone, dir, candidateCount, totalPower))
         return;
-#else
-    float guidePdf;
-    if (!SampleSurfelGuideDirection(surface.position, uSelect, uCone, dir, guidePdf))
-        return;
-#endif
 
     float cosTheta = abs(dot(surface.normal, dir));
     float terminator = GetDirectLightingTerminator(surface, dir);
     if (cosTheta <= 0.0 || terminator <= 0.0)
         return;
 
-#if !defined(LUCENT_PATH_SHADE_NEE_ONLY)
-    float3 sF;
-    float3 rF;
-    float3 tF;
-    float bsdfPdf;
-    BSDF_f_AllSignals(surface, frame, set, wo, dir, TRANSPORT_MODE_RADIANCE, sF, rF, tF, true, bsdfPdf);
-    if (Max3(sF + rF + tF) <= 1e-8)
-        return;
-#endif
 
     Ray surfelRay = SpawnRayFromSurface(surface.interaction, dir);
     uint hitInstance;
@@ -1076,7 +1153,6 @@ void EstimateSurfelDirectLighting(
     if (Max3(radiance) <= 1e-8)
         return;
 
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY)
     float3 sF;
     float3 rF;
     float3 tF;
@@ -1087,7 +1163,6 @@ void EstimateSurfelDirectLighting(
     float guidePdf = EvaluateSurfelGuidePdf(surface.position, dir, candidateCount, totalPower);
     if (guidePdf <= 0.0)
         return;
-#endif
 
     float mis = PowerHeuristic(guidePdf, bsdfPdf);
     float3 base = radiance * cosTheta * terminator * mis / max(guidePdf, 1e-6) * neeSampleWeight;
@@ -1153,11 +1228,11 @@ void EstimateDistantDirectLighting(
 
     if (shadowChannel == 1u && ShadowVisibilitySampled(_FrameShadowSum[pixel].g) == false)
     {
-        SetFrameShadowChannel(pixel, 1u, shadowVisibility);
+        RecordShadowChannel(pixel, 1u, shadowVisibility);
     }
     else if (shadowChannel == 2u && ShadowVisibilitySampled(_FrameShadowSum[pixel].b) == false)
     {
-        SetFrameShadowChannel(pixel, 2u, shadowVisibility);
+        RecordShadowChannel(pixel, 2u, shadowVisibility);
     }
 #endif
 
@@ -1226,6 +1301,10 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
     if (!separateDistant)
         result += distantLighting;
 
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+    if (_needsShadowReplay)
+        return 0.0;
+#endif
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
     float envSampleWeight = 1.0;
 #if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
@@ -1250,7 +1329,6 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
         {
             float cosTheta = abs(dot(surface.normal, envDir));
             float terminator = GetDirectLightingTerminator(surface, envDir);
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY)
             if (cosTheta > 0.0 && terminator > 0.0 && Max3(envRadiance) > 1e-8)
             {
                 Ray envShadow = SpawnRayFromSurface(surface.interaction, envDir);
@@ -1271,27 +1349,6 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
                     }
                 }
             }
-#else
-            if (cosTheta > 0.0 && terminator > 0.0)
-            {
-                float3 envF = BSDF_f(surface, frame, set, wo, envDir, TRANSPORT_MODE_RADIANCE, BXDF_FLAG_ALL);
-                if (Max3(envF) > 1e-8 && Max3(envRadiance) > 1e-8)
-                {
-                    Ray envShadow = SpawnRayFromSurface(surface.interaction, envDir);
-                    envShadow.maxDistance = _BounceMaxDistance;
-                    uint envShadowSeed = GetBounceLightSeed(pathSample, bounce);
-                    float3 transmittedWi;
-                    float3 sourceAirOrigin;
-                    float3 envTransmission = TraceShadowTransmission(pixel, envShadow, false, false, envShadowSeed, transmittedWi, sourceAirOrigin);
-                    if (Max3(envTransmission) > 1e-6)
-                    {
-                        float envBsdfPdf = BSDF_PDF(surface, frame, set, wo, envDir, BXDF_FLAG_ALL);
-                        float envMis = PowerHeuristic(envPdf, envBsdfPdf);
-                        result += envF * envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
-                    }
-                }
-            }
-#endif
         }
     }
 
@@ -1370,6 +1427,10 @@ void EstimateDirectLightingSplitWithBSDF(
         transmissionContribution += distantTransmission;
     }
 
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+    if (_needsShadowReplay)
+        return;
+#endif
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
     float envSampleWeight = 1.0;
 #if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
@@ -1394,7 +1455,6 @@ void EstimateDirectLightingSplitWithBSDF(
         {
             float cosTheta = abs(dot(surface.normal, envDir));
             float terminator = GetDirectLightingTerminator(surface, envDir);
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY)
             if (cosTheta > 0.0 && terminator > 0.0 && Max3(envRadiance) > 1e-8)
             {
                 Ray envShadow = SpawnRayFromSurface(surface.interaction, envDir);
@@ -1420,34 +1480,6 @@ void EstimateDirectLightingSplitWithBSDF(
                     }
                 }
             }
-#else
-            if (cosTheta > 0.0 && terminator > 0.0 && Max3(envRadiance) > 1e-8)
-            {
-                float3 envSurfaceF;
-                float3 envReflectionF;
-                float3 envTransmissionF;
-                float envBsdfPdf;
-                BSDF_f_AllSignals(surface, frame, set, wo, envDir, TRANSPORT_MODE_RADIANCE, envSurfaceF, envReflectionF, envTransmissionF, true, envBsdfPdf);
-                float3 envFTotal = envSurfaceF + envReflectionF + envTransmissionF;
-                if (Max3(envFTotal) > 1e-8)
-                {
-                    Ray envShadow = SpawnRayFromSurface(surface.interaction, envDir);
-                    envShadow.maxDistance = _BounceMaxDistance;
-                    uint envShadowSeed = GetBounceLightSeed(pathSample, bounce);
-                    float3 transmittedWi;
-                    float3 sourceAirOrigin;
-                    float3 envTransmission = TraceShadowTransmission(pixel, envShadow, false, false, envShadowSeed, transmittedWi, sourceAirOrigin);
-                    if (Max3(envTransmission) > 1e-6)
-                    {
-                        float envMis = PowerHeuristic(envPdf, envBsdfPdf);
-                        float3 envBase = envRadiance * cosTheta * envTransmission * terminator * envMis / max(envPdf, 1e-6) * envSampleWeight;
-                        surfaceContribution += envSurfaceF * envBase;
-                        reflectionContribution += envReflectionF * envBase;
-                        transmissionContribution += envTransmissionF * envBase;
-                    }
-                }
-            }
-#endif
         }
     }
 

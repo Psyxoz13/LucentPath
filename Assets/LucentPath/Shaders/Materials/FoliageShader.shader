@@ -1,0 +1,73 @@
+Shader "Path Tracing RP/Foliage"
+{
+    Properties
+    {
+        [Header(Leaf surface)]
+        [HideInInspector] _LucentSkipBaseAlpha("Skip Base Alpha", Float) = 0
+        [MainTexture] _BaseMap("Leaf Albedo", 2D) = "white" {}
+        [MainColor] _BaseColor("Leaf Tint", Color) = (1,1,1,1)
+        [NoScaleOffset] _CoverageMap("Silhouette (R)", 2D) = "white" {}
+        _Cutoff("Alpha Cutoff", Range(0,1)) = 0.4
+        [Normal][NoScaleOffset] _BumpMap("Leaf Normal", 2D) = "bump" {}
+        _BumpScale("Vein Strength", Range(0,2)) = 0.6
+        _OpenPbrSpecularRoughness("Surface Roughness", Range(0,1)) = 0.65
+        _OpenPbrSpecularWeight("Specular Weight", Range(0,1)) = 0.35
+
+        [Header(Thin leaf subsurface scattering)]
+        _LeafScatterColor("Scattering Tint", Color) = (0.86,1,0.59,1)
+        _LeafScatterWeight("Scattering Weight", Range(0,1)) = 0.55
+        _LeafForwardFraction("Forward Fraction", Range(0,1)) = 0.72
+
+        [Header(Wind)]
+        _MotionSpeed("Flutter Speed", Range(0, 3)) = 1.15
+        _MotionStrength("Flutter Strength", Range(0, 0.5)) = 0.12
+        _MotionScale("Flutter Scale", Range(0.1, 8)) = 2
+        _MotionDirection("Flutter Direction (XZ)", Vector) = (1, 0.35, 0, 0)
+        [HideInInspector]_LucentMaterialIndex("Lucent Material Index", Integer) = 0
+    }
+
+    HLSLINCLUDE
+    #define LUCENT_FOLIAGE 1
+    #include "Assets/LucentPath/Shaders/Materials/EnvironmentSurface.hlsl"
+    ENDHLSL
+
+    SubShader
+    {
+        Tags
+        {
+            "RenderType" = "TransparentCutout"
+            "Queue" = "AlphaTest"
+        }
+
+        Pass
+        {
+            Name "SRPDefaultUnlit"
+            Tags { "LightMode" = "SRPDefaultUnlit" }
+            Cull Off
+            ZWrite On
+            ZTest LEqual
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment FragForward
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "RayTracing"
+            Tags { "LightMode" = "RayTracing" }
+
+            HLSLPROGRAM
+            #pragma target 6.3
+            #pragma require RayTracing
+            #pragma require int64
+            #pragma raytracing DXRLucentPathPass
+            #pragma multi_compile _ INSTANCING_ON
+            #define LUCENT_PATH_OPENPBR_SHADER 1
+            #include "Assets/LucentPath/Shaders/DXR/DXRLucentPathMaterialClosestHit.hlsl"
+            ENDHLSL
+        }
+    }
+}
