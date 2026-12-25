@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: island_tree_03_leaves
+  m_Shader: {fileID: 4800000, guid: fe0c8db10d7d95149a7d6776867b3166, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _ALPHACLIP_ON
+  - _OPENPBRGEOMETRYTHINWALLED_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: 2450
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: 3d2219083e806f94f85efc831778fd6f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 2800000, guid: b3f3e65ad494ec846ac31bc6b2850ccb, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CoverageMap:
+        m_Texture: {fileID: 2800000, guid: 4fe430797b26fde45a3c7e156dd88e0d, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints:
+    - _LucentMaterialIndex: 14
+    m_Floats:
+    - _BumpScale: 0.45
+    - _Cutoff: 0.32
+    - _LeafForwardFraction: 0.72
+    - _LeafScatterWeight: 0.55
+    - _LucentSkipBaseAlpha: 0
+    - _MotionScale: 2
+    - _MotionSpeed: 1.15
+    - _MotionStrength: 0.12
+    - _OpenPbrSpecularRoughness: 0.82
+    - _OpenPbrSpecularWeight: 0.22
+    m_Colors:
+    - _BaseColor: {r: 0.84, g: 1.12, b: 0.51, a: 1}
+    - _LeafScatterColor: {r: 0.86, g: 1, b: 0.59, a: 1}
+    - _MotionDirection: {r: 1, g: 0.35, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
