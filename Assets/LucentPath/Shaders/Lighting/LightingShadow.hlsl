@@ -339,7 +339,7 @@ bool TraceSystemShadowHit(uint2 pixel, Ray shadowRay, bool writeShadowGuide)
 
     RayPayload payload;
     InitRayPayloadMiss(payload, rayDesc.TMax, 1u);
-    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY;
+    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY | LUCENT_PAYLOAD_SHADOW;
 
     TraceRay(
         _RayTracingAccelerationStructure,
@@ -558,7 +558,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
 #define LUCENT_PATH_SHADOW_FRESNEL_CLAMP 0.9
 #endif
 
-StructuredBuffer<uint4> _MaterialCache;
+StructuredBuffer<uint> _MaterialCache;
 int _MaterialCacheCapacity;
 
 #if defined(LUCENT_CLASSIFY_SHADOWS)
@@ -620,7 +620,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
     uint instanceId = query.CommittedInstanceID();
     uint geometry = query.CommittedGeometryIndex();
     uint slot = _LucentMaterialCacheSlot(instanceId, geometry, _MaterialCacheCapacity);
-    if (instanceId > 0xFFFFFu || geometry > 0xFFu || _MaterialCache[slot].w != LucentOpaqueBlockerKey(instanceId, geometry))
+    if (instanceId > 0xFFFFFu || geometry > 0xFFu || _MaterialCache[slot] != LucentOpaqueBlockerKey(instanceId, geometry))
     {
         _needsShadowReplay = true;
         return 0.0;
@@ -633,113 +633,8 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
     }
     return 0.0;
 }
-#else
-float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveTraversal, bool writeShadowGuide, inout uint seed, out float3 transmittedDirection, out float3 sourceAirOrigin)
-{
-    float3 direction = SafeNormalize(shadowRay.direction, float3(0.0, 1.0, 0.0));
-    transmittedDirection = direction;
-    sourceAirOrigin = shadowRay.origin;
-
-    float bias = max(_SurfaceBias, EPSILON);
-    float3 origin = shadowRay.origin;
-    float remaining = max(shadowRay.maxDistance, EPSILON);
-
-    float3 transmittance = float3(1.0, 1.0, 1.0);
-    bool insideDielectric = false;
-    float3 dielectricTint = float3(1.0, 1.0, 1.0);
-    float dielectricDepth = 1.0;
-
-    [loop]
-    for (int dielectricStep = 0; dielectricStep < LUCENT_PATH_SHADOW_MAX_DIELECTRIC_STEPS; dielectricStep++)
-    {
-        if (remaining <= EPSILON)
-            return transmittance;
-
-        RayDesc rayDesc;
-        rayDesc.Origin = origin;
-        rayDesc.Direction = direction;
-        rayDesc.TMin = bias;
-        rayDesc.TMax = remaining;
-
-        RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_CULL_NON_OPAQUE> rayQuery;
-        rayQuery.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, rayDesc);
-        rayQuery.Proceed();
-
-        if (rayQuery.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
-        {
-            if (insideDielectric)
-                transmittance *= ComputeVolumeAttenuationFromTint(dielectricTint, remaining, dielectricDepth);
-            return transmittance;
-        }
-
-        float committedT = rayQuery.CommittedRayT();
-        uint instanceId = rayQuery.CommittedInstanceID();
-        uint geometryIndex = rayQuery.CommittedGeometryIndex();
-        bool frontFace = rayQuery.CommittedTriangleFrontFace();
-
-        uint cacheIndex = _LucentMaterialCacheSlot(instanceId, geometryIndex, _MaterialCacheCapacity);
-        uint4 entry = _MaterialCache[cacheIndex];
-        float4 transmissionColorWeight = _LucentUnpackUnorm4x8(entry.x);
-        float3 tint = transmissionColorWeight.rgb;
-        float tWeight = transmissionColorWeight.w;
-        float thinFilmThickness;
-        float matTransmissionDepth;
-        _LucentUnpackHalf2(entry.z, thinFilmThickness, matTransmissionDepth);
-
-        if (insideDielectric)
-        {
-            transmittance *= ComputeVolumeAttenuationFromTint(dielectricTint, committedT, dielectricDepth);
-            if (Max3(transmittance) <= 1e-4)
-                return float3(0.0, 0.0, 0.0);
-        }
-
-        if (tWeight <= 1e-3)
-        {
-#if defined(LUCENT_PATH_KERNEL_DIRECT_LIGHTING)
-            if (writeShadowGuide)
-            {
-                float3 hitPosition = origin + direction * committedT;
-                float currentDepth = GetSystemShadowHistoryViewDepth(hitPosition);
-                float2 currentUv = RemoveCameraJitterFromUv((float2(pixel) + 0.5) / float2(_Width, _Height));
-                float2 prevUv = ProjectSystemShadowHistoryWorldToUv(hitPosition);
-                _ShadowGuide0[pixel] = float4(-direction, currentDepth);
-                _ShadowGuide1[pixel] = float4(currentUv - prevUv, (float)instanceId, 0.0);
-                _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
-                _FrameShadowSum[pixel] = _FrameShadowSum[pixel] + float4(1.0, 0.0, 0.0, 0.0);
-            }
 #endif
-            return float3(0.0, 0.0, 0.0);
-        }
-
-        float fresnel = min(0.04, LUCENT_PATH_SHADOW_FRESNEL_CLAMP);
-        float interfaceTransmit = saturate(1.0 - fresnel) * saturate(tWeight);
-        transmittance *= interfaceTransmit * (matTransmissionDepth <= 0.0 ? tint : 1.0.xxx);
-        if (Max3(transmittance) <= 1e-4)
-            return float3(0.0, 0.0, 0.0);
-
-        if (frontFace)
-        {
-            insideDielectric = true;
-            dielectricTint = tint;
-            dielectricDepth = matTransmissionDepth;
-        }
-        else
-        {
-            insideDielectric = false;
-        }
-
-        float advance = committedT + bias;
-        origin = origin + direction * advance;
-        remaining = max(remaining - advance, 0.0);
-    }
-
-    return float3(0.0, 0.0, 0.0);
-}
 #endif
-
-#endif
-
-
 
 #if !defined(LUCENT_CLASSIFY_SHADOWS)
 #define RecordShadowChannel SetFrameShadowChannel
@@ -786,6 +681,14 @@ struct DirectLightingContext
     bool valid;
 };
 
+#if defined(LUCENT_CLASSIFY_SHADOWS) || defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+static uint _replaySampleFlags = 0u;
+#endif
+
+#if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+int _ReplayPresampledEnvironment;
+#endif
+
 #if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
 float GetLateNeeSampleWeight(PathSampler pathSample, uint bounce, uint lightSalt, float survival)
 {
@@ -796,6 +699,44 @@ float GetLateNeeSampleWeight(PathSampler pathSample, uint bounce, uint lightSalt
     return UintToFloat01(WaveReadLaneFirst(draw)) < survival ? rcp(survival) : 0.0;
 }
 #endif
+
+float GetEnvironmentSampleWeight(PathSampler pathSample, uint bounce)
+{
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT) && !defined(LUCENT_CLASSIFY_SHADOWS)
+    return GetLateNeeSampleWeight(pathSample, bounce, 0xD39BFA07u, 0.5);
+#elif defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY) || defined(LUCENT_CLASSIFY_SHADOWS)
+    if ((_replaySampleFlags & 1u) != 0u)
+        return (_replaySampleFlags & 2u) != 0u ? 2.0 : 0.0;
+#endif
+    return 1.0;
+}
+
+float GetSurfelSampleWeight(PathSampler pathSample, uint bounce)
+{
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT) && !defined(LUCENT_CLASSIFY_SHADOWS)
+    return GetLateNeeSampleWeight(pathSample, bounce, 0x4FA3271Bu, 0.625);
+#elif defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY) || defined(LUCENT_CLASSIFY_SHADOWS)
+    if ((_replaySampleFlags & 1u) != 0u)
+        return (_replaySampleFlags & 4u) != 0u ? 1.6 : 0.0;
+#endif
+    return 1.0;
+}
+
+bool SampleDirectEnvironment(uint2 pixel, PathSampler pathSample, uint bounce, out float3 direction, out float3 radiance, out float pdf)
+{
+    float u = GetBounceRisAuxSample(pathSample, bounce);
+#if defined(LUCENT_ENVIRONMENT_PRESAMPLED)
+    return SamplePresampledEnvironment(pixel, bounce, u, direction, radiance, pdf);
+#else
+#if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
+    if (_ReplayPresampledEnvironment != 0)
+        return SamplePresampledEnvironment(pixel, bounce, u, direction, radiance, pdf);
+#endif
+    uint jitterHash = Hash(pathSample.pixelSeed ^ pathSample.sampleIndex ^ (bounce * 0xA7F1E9C3u) ^ 0x5AD9BC1Du);
+    float2 jitter = float2(UintToFloat01(jitterHash), UintToFloat01(Hash(jitterHash)));
+    return SampleEnvironmentImportance(u, jitter, direction, radiance, pdf);
+#endif
+}
 
 DirectLightingContext PrepareDirectLightingContextWithBSDF(uint2 pixel, SurfaceData surface, LobeSet set, PathSampler pathSample, uint bounce, uint shadowChannel)
 {
@@ -1059,7 +1000,7 @@ bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out f
     ray.TMax = max(_BounceMaxDistance, EPSILON);
     RayPayload payload;
     InitRayPayloadMiss(payload, ray.TMax, 1u);
-    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY;
+    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY | LUCENT_PAYLOAD_SHADOW;
     TraceRay(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, 0, 1, 0, ray, payload);
     instanceId = GetRayPayloadInstanceId(payload);
     hitT = GetRayPayloadHitDistance(payload);
@@ -1084,10 +1025,7 @@ bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out f
         _needsShadowReplay = true;
         return false;
     }
-#else
-    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_CULL_NON_OPAQUE> rayQuery;
-    rayQuery.TraceRayInline(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, rayDesc);
-    rayQuery.Proceed();
+
 #endif
     if (rayQuery.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
@@ -1120,12 +1058,9 @@ void EstimateSurfelDirectLighting(
     if (_EmissiveSurfelNeeEnabled == 0 || SelectableLobeCount(set) == 0u)
         return;
 
-    float neeSampleWeight = 1.0;
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
-    neeSampleWeight = GetLateNeeSampleWeight(pathSample, bounce, 0x4FA3271Bu, 0.625);
+    float neeSampleWeight = GetSurfelSampleWeight(pathSample, bounce);
     if (neeSampleWeight == 0.0)
         return;
-#endif
 
     uint candHash = Hash(pathSample.pixelSeed ^ pathSample.sampleIndex ^ (bounce * 0xA7F1E9C3u) ^ 0x9E3779B9u);
     float uSelect = UintToFloat01(candHash);
@@ -1306,26 +1241,13 @@ float3 EstimateDirectLightingWithBSDF(uint2 pixel, SurfaceData surface, ShadingF
         return 0.0;
 #endif
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
-    float envSampleWeight = 1.0;
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
-    envSampleWeight = GetLateNeeSampleWeight(pathSample, bounce, 0xD39BFA07u, 0.5);
-#endif
+    float envSampleWeight = GetEnvironmentSampleWeight(pathSample, bounce);
     if (envActive && envSampleWeight > 0.0)
     {
-        float envU = GetBounceRisAuxSample(pathSample, bounce);
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
         float3 envDir;
         float3 envRadiance;
         float envPdf;
-        if (SamplePresampledEnvironment(pixel, bounce, envU, envDir, envRadiance, envPdf))
-#else
-        uint envJitterHash = Hash(pathSample.pixelSeed ^ pathSample.sampleIndex ^ (bounce * 0xA7F1E9C3u) ^ 0x5AD9BC1Du);
-        float2 envJitter = float2(UintToFloat01(envJitterHash), UintToFloat01(Hash(envJitterHash)));
-        float3 envDir;
-        float3 envRadiance;
-        float envPdf;
-        if (SampleEnvironmentImportance(envU, envJitter, envDir, envRadiance, envPdf))
-#endif
+        if (SampleDirectEnvironment(pixel, pathSample, bounce, envDir, envRadiance, envPdf))
         {
             float cosTheta = abs(dot(surface.normal, envDir));
             float terminator = GetDirectLightingTerminator(surface, envDir);
@@ -1432,26 +1354,13 @@ void EstimateDirectLightingSplitWithBSDF(
         return;
 #endif
     bool envActive = _EnvNeeEnabled != 0 && SelectableLobeCount(set) > 0u && _EnvSamplingReady != 0 && _SkyObjectLighting != 0;
-    float envSampleWeight = 1.0;
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
-    envSampleWeight = GetLateNeeSampleWeight(pathSample, bounce, 0xD39BFA07u, 0.5);
-#endif
+    float envSampleWeight = GetEnvironmentSampleWeight(pathSample, bounce);
     if (envActive && envSampleWeight > 0.0)
     {
-        float envU = GetBounceRisAuxSample(pathSample, bounce);
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
         float3 envDir;
         float3 envRadiance;
         float envPdf;
-        if (SamplePresampledEnvironment(pixel, bounce, envU, envDir, envRadiance, envPdf))
-#else
-        uint envJitterHash = Hash(pathSample.pixelSeed ^ pathSample.sampleIndex ^ (bounce * 0xA7F1E9C3u) ^ 0x5AD9BC1Du);
-        float2 envJitter = float2(UintToFloat01(envJitterHash), UintToFloat01(Hash(envJitterHash)));
-        float3 envDir;
-        float3 envRadiance;
-        float envPdf;
-        if (SampleEnvironmentImportance(envU, envJitter, envDir, envRadiance, envPdf))
-#endif
+        if (SampleDirectEnvironment(pixel, pathSample, bounce, envDir, envRadiance, envPdf))
         {
             float cosTheta = abs(dot(surface.normal, envDir));
             float terminator = GetDirectLightingTerminator(surface, envDir);

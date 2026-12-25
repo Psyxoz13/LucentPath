@@ -3,14 +3,15 @@
 #pragma multi_compile _ LUCENT_SHADE_SIMPLE
 #pragma multi_compile_local _ LUCENT_NEE_SINGLE_ANALYTIC
 #pragma multi_compile_local _ LUCENT_NEE_WAVE_ENVIRONMENT
-#pragma multi_compile_local _ LUCENT_ENVIRONMENT_PRESAMPLED LUCENT_SHADOW_REPLAY
-#if defined(LUCENT_SHADOW_REPLAY) && defined(LUCENT_PATH_SHADE_NEE_ONLY)
+#pragma multi_compile_local _ LUCENT_ENVIRONMENT_PRESAMPLED
 #define LUCENT_CLASSIFY_SHADOWS 1
+#if defined(LUCENT_PATH_SHADE_NEE_ONLY)
 #include "../LucentPathWaveAppend.hlsl"
 RWStructuredBuffer<uint> _ShadowReplayPaths;
 RWStructuredBuffer<uint> _ShadowReplayArgs;
 #endif
 #pragma require inlineraytracing
+#pragma require wavebasic wavevote waveballot wavemath
 #pragma only_renderers d3d11 metal vulkan
 #define LUCENT_DXR_ONLY 1
 #define LUCENT_PATH_DXR_AVAILABLE 1
@@ -85,11 +86,22 @@ void CSShadeNee(uint3 id : SV_DispatchThreadID)
     hit.didHit = 1u;
     hit.t = surfaceHit.t;
 
+#if defined(LUCENT_CLASSIFY_SHADOWS) && defined(LUCENT_NEE_WAVE_ENVIRONMENT)
+    if (state.depth >= 2u)
+    {
+        PathSampler pathSample = CreatePathSampler(pixel, (uint)_CurrentSampleIndex);
+        _replaySampleFlags = 1u;
+        if (GetLateNeeSampleWeight(pathSample, state.depth, 0xD39BFA07u, 0.5) > 0.0)
+            _replaySampleFlags |= 2u;
+        if (_EmissiveSurfelNeeEnabled != 0 && GetLateNeeSampleWeight(pathSample, state.depth, 0x4FA3271Bu, 0.625) > 0.0)
+            _replaySampleFlags |= 4u;
+    }
+#endif
     LightAdvanceBody(pixel, state, hit, surfaceHit, stored.reserved, false);
 #if defined(LUCENT_CLASSIFY_SHADOWS)
     uint slot = LucentWaveAppendSlot(_ShadowReplayArgs, 0u, _needsShadowReplay);
     if (_needsShadowReplay)
-        _ShadowReplayPaths[slot] = pathIndex;
+        _ShadowReplayPaths[slot] = pathIndex | (_replaySampleFlags << 29u);
 #endif
 }
 

@@ -40,7 +40,7 @@ RWTexture2D<float4> _Guide1;
 RWTexture2D<float4> _Guide2;
 RWTexture2D<float> _PrimaryHitDistance;
 RWTexture2D<float> _PrimaryRoughness;
-RWStructuredBuffer<uint4> _MaterialCache;
+RWStructuredBuffer<uint> _MaterialCache;
 int _MaterialCacheCapacity;
 RWStructuredBuffer<GpuStoredHit> _HitGBuffer;
 RWStructuredBuffer<uint> _ActivePathIndices;
@@ -56,27 +56,8 @@ void WriteMaterialCache(GpuSurfaceHit surfaceHit, RayPayload payload)
 
     uint instanceIndex = _LucentMaterialCacheSlot(surfaceHit.instanceId, geometryIndex, _MaterialCacheCapacity);
 
-    GpuMaterialRow row = LoadLucentMaterialRow(surfaceHit.materialIndex);
-    bool openPbr = (row.layersFlags.w & LUCENT_MATERIAL_ROW_FLAG_OPENPBR) != 0u;
-    uint surfaceMaterialModel = GetSurfaceHitMaterialModel(surfaceHit);
-    bool dielectricKind = surfaceMaterialModel == LUCENT_HIT_MATERIAL_DIELECTRIC || surfaceMaterialModel == LUCENT_HIT_MATERIAL_THIN_DIELECTRIC;
-    float3 transmissionColor = openPbr
-        ? saturate(row.transmissionColorWeight.rgb)
-        : (dielectricKind ? saturate(row.baseColorFactor.rgb) : float3(1.0, 1.0, 1.0));
-    float transmissionWeight = openPbr
-        ? saturate(row.transmissionColorWeight.w)
-        : (dielectricKind ? saturate(row.transmissionColorWeight.w) : 0.0);
-
-    uint4 entry;
-    entry.x = _LucentPackUnorm4x8(float4(transmissionColor, transmissionWeight));
-    entry.y = _LucentPackIor8(ResolveMaterialIor(row.iors.x)) |
-        (_LucentPackIor8(ResolveMaterialIor(row.iors.y)) << 8) |
-        (_LucentPackIor8(ResolveMaterialIor(row.iors.z)) << 16) |
-        (_LucentPackSignedUnorm8(clamp(row.iors.w, -1.0, 1.0)) << 24);
-    entry.z = _LucentPackHalf2(max(row.conductorEtaThinFilmThickness.w, 0.0), max(row.conductorKTransmissionDepth.w, 0.0));
-    entry.w = (payload.g6 & LUCENT_PAYLOAD_OPAQUE_BLOCKER) != 0u
+    _MaterialCache[instanceIndex] = (payload.g6 & LUCENT_PAYLOAD_OPAQUE_BLOCKER) != 0u
         ? LucentOpaqueBlockerKey(surfaceHit.instanceId, geometryIndex) : 0u;
-    _MaterialCache[instanceIndex] = entry;
 }
 
 RWByteAddressBuffer _DeltaReflectionPrimaryHits;
@@ -1294,7 +1275,9 @@ void RayGenCoverageLighting()
     uint pathIndex;
     if (_UseCompactPaths != 0)
     {
-        pathIndex = _ActivePathIndices[pixel.x];
+        uint replay = _ActivePathIndices[pixel.x];
+        pathIndex = replay & 0x1FFFFFFFu;
+        _replaySampleFlags = replay >> 29u;
         pixel = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
     }
     else

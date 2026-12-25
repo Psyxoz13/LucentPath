@@ -160,6 +160,8 @@ namespace LucentPath.Rendering
         public void BindGlobals(CommandBuffer cmd)
         {
             EnsureBuffers();
+            _environmentSamples ??= new ComputeBuffer(PresampleCount, 8 * sizeof(float), ComputeBufferType.Structured);
+            cmd.SetGlobalBuffer(_environmentSamplesProperty, _environmentSamples);
             cmd.SetGlobalBuffer(EnvLuminanceBufferProperty, _luminanceBuffer);
             cmd.SetGlobalBuffer(EnvCdfBufferProperty, _cdfBuffer);
             cmd.SetGlobalBuffer(EnvTotalLuminanceBufferProperty, _totalLuminanceBuffer);

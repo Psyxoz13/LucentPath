@@ -49,6 +49,8 @@ namespace LucentPath.EditorUi.Materials
         private MaterialProperty _bumpMap;
         private MaterialProperty _bumpScale;
         private MaterialProperty _coverageMap;
+        private MaterialProperty _alphaTestedShadows;
+        private MaterialProperty _alphaSource;
         private MaterialProperty _alphaClip;
         private MaterialProperty _cutoff;
         private MaterialProperty _cull;
@@ -63,7 +65,7 @@ namespace LucentPath.EditorUi.Materials
 
         private static readonly GUIContent _baseMapContent = new(
             "Base Map",
-            "OpenPBR base color texture. Alpha multiplies Geometry Opacity and is used by alpha clipping.");
+            "OpenPBR base color texture. Alpha contributes to clipping when Alpha Source uses Base Alpha or Combined.");
 
         private static readonly GUIContent _baseColorContent = new(
             "Base Color",
@@ -264,7 +266,10 @@ namespace LucentPath.EditorUi.Materials
             if (IsEnabled(_alphaClip))
             {
                 EditorGUI.indentLevel++;
-                if (_coverageMap != null)
+                DrawProperty(_alphaTestedShadows, new GUIContent("Alpha-Tested Shadows",
+                    "When disabled, shadow rays pass through this cutout material. Camera and reflection rays still use the cutout."));
+                DrawProperty(_alphaSource);
+                if (_coverageMap != null && (_alphaSource == null || _alphaSource.hasMixedValue || _alphaSource.floatValue != 1f))
                     _chrome.DrawTexturePropertySingleLine(_materialEditor, new GUIContent("Cutout Mask (R)"), _coverageMap);
                 DrawProperty(_cutoff);
                 EditorGUI.indentLevel--;
@@ -387,6 +392,8 @@ namespace LucentPath.EditorUi.Materials
             _bumpMap = Find("_BumpMap", properties);
             _bumpScale = Find("_BumpScale", properties);
             _coverageMap = Find("_CoverageMap", properties);
+            _alphaTestedShadows = Find("_AlphaTestedShadows", properties);
+            _alphaSource = Find("_AlphaSource", properties);
             _alphaClip = Find("_AlphaClip", properties);
             _cutoff = Find("_Cutoff", properties);
             _cull = Find("_Cull", properties);

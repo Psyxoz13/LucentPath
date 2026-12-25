@@ -361,13 +361,9 @@ namespace LucentPath.Rendering
 
                 if (shadeActive)
                 {
-                    var replay = _resources.Asset.PathTracingSettings.IsAlphaTestedShadowTracing && compactActive;
                     var nee = _resources.ShadeNee;
-                    cmd.SetKeyword(nee.Compute, new LocalKeyword(nee.Compute, "LUCENT_SHADOW_REPLAY"), replay);
-                    if (replay)
+                    if (compactActive)
                     {
-                        useWaveNee = false;
-                        usePresampledEnvironment = false;
                         var clear = _resources.ClearShadowKeys;
                         var cache = _resources.MaterialCache;
                         cmd.SetComputeBufferParam(clear.Compute, clear.Kernel, MaterialCacheProperty, cache);
@@ -388,21 +384,10 @@ namespace LucentPath.Rendering
                     cmd.SetComputeBufferParam(_resources.ShadeNee.Compute, _resources.ShadeNee.Kernel, HitGBufferProperty, state.HitGBuffer);
                     cmd.SetComputeBufferParam(_resources.ShadeAdvance.Compute, _resources.ShadeAdvance.Kernel, HitGBufferProperty, state.HitGBuffer);
 
-                    if (_resources.MaterialCache != null)
+                    if (compactActive)
                     {
-                        cmd.SetComputeBufferParam(
-                            _resources.ShadeNee.Compute,
-                            _resources.ShadeNee.Kernel,
-                            MaterialCacheProperty,
-                            _resources.MaterialCache);
-
-                        cmd.SetComputeBufferParam(
-                            _resources.ShadeAdvance.Compute,
-                            _resources.ShadeAdvance.Kernel,
-                            MaterialCacheProperty,
-                            _resources.MaterialCache);
-
-                        cmd.SetComputeIntParam(_resources.ShadeAdvance.Compute, MaterialCacheCapacityProperty, _resources.MaterialCache.count);
+                        cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, MaterialCacheProperty, _resources.MaterialCache);
+                        cmd.SetComputeIntParam(nee.Compute, MaterialCacheCapacityProperty, _resources.MaterialCache.count);
                     }
                 }
 
@@ -521,6 +506,7 @@ namespace LucentPath.Rendering
                 var sampleIndexBase = state.NextPathSampleIndex;
                 var dispatchBounces = Mathf.Max(surfaceBounces, Mathf.Max(reflectionBounces, transmissionBounces));
 
+                cmd.SetRayTracingIntParam(shader, "_ReplayPresampledEnvironment", usePresampledEnvironment ? 1 : 0);
                 var environmentKeyword = usePresampledEnvironment
                     ? new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_ENVIRONMENT_PRESAMPLED")
                     : default;
@@ -793,44 +779,33 @@ namespace LucentPath.Rendering
 
         private void DispatchShadeBuckets(CommandBuffer cmd, CameraState state, bool compactActive, int shadeGroupsX, int shadeGroupsY)
         {
-            bool coverage = _resources.Asset.PathTracingSettings.IsAlphaTestedShadowTracing;
-            var nee = _resources.ShadeNee;
+            var shader = _resources.PathTracingRayGenShader;
             var advance = _resources.ShadeAdvance;
-            cmd.SetComputeIntParam(nee.Compute, UseCompactPathsProperty, compactActive ? 1 : 0);
             if (!compactActive)
             {
                 cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
-                if (coverage)
-                    cmd.DispatchRays(_resources.PathTracingRayGenShader, "RayGenCoverageLighting", (uint)state.Width, (uint)state.Height, 1);
-                else
-                    DXRKernelLibrary.DispatchCompute(cmd, nee, shadeGroupsX, shadeGroupsY);
+                cmd.DispatchRays(shader, "RayGenCoverageLighting", (uint)state.Width, (uint)state.Height, 1);
                 DXRKernelLibrary.DispatchCompute(cmd, advance, shadeGroupsX, shadeGroupsY);
                 return;
             }
 
-            if (coverage)
-            {
-                cmd.SetBufferData(state.ShadowReplayArgsBuffer, _emptyRayDispatch);
-                cmd.EnableShaderKeyword("LUCENT_SHADE_SIMPLE");
-                DispatchShadeBucket(cmd, state, nee, state.SimplePathIndicesBuffer, 3, 11, 32);
-                cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
-                DispatchShadeBucket(cmd, state, nee, state.ComplexPathIndicesBuffer, 4, 15, 48);
+            var nee = _resources.ShadeNee;
+            cmd.SetComputeIntParam(nee.Compute, UseCompactPathsProperty, 1);
+            cmd.SetBufferData(state.ShadowReplayArgsBuffer, _emptyRayDispatch);
+            cmd.EnableShaderKeyword("LUCENT_SHADE_SIMPLE");
+            DispatchShadeBucket(cmd, state, nee, state.SimplePathIndicesBuffer, 3, 11, 32);
+            cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
+            DispatchShadeBucket(cmd, state, nee, state.ComplexPathIndicesBuffer, 4, 15, 48);
 
-                var shader = _resources.PathTracingRayGenShader;
-                cmd.BeginSample(_coverageMarker);
-                cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.BootstrapActiveIndicesBuffer);
-                cmd.DispatchRays(shader, "RayGenCoverageLighting", state.ShadowReplayArgsBuffer, 0);
-                cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
-                cmd.EndSample(_coverageMarker);
-            }
+            cmd.BeginSample(_coverageMarker);
+            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.BootstrapActiveIndicesBuffer);
+            cmd.DispatchRays(shader, "RayGenCoverageLighting", state.ShadowReplayArgsBuffer, 0);
+            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
+            cmd.EndSample(_coverageMarker);
 
             cmd.EnableShaderKeyword("LUCENT_SHADE_SIMPLE");
-            if (!coverage)
-                DispatchShadeBucket(cmd, state, nee, state.SimplePathIndicesBuffer, 3, 11, 32);
             DispatchShadeBucket(cmd, state, advance, state.SimplePathIndicesBuffer, 3, 11, 32);
             cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
-            if (!coverage)
-                DispatchShadeBucket(cmd, state, nee, state.ComplexPathIndicesBuffer, 4, 15, 48);
             DispatchShadeBucket(cmd, state, advance, state.ComplexPathIndicesBuffer, 4, 15, 48);
         }
 

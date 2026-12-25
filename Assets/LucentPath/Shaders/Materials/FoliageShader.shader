@@ -3,10 +3,11 @@ Shader "Path Tracing RP/Foliage"
     Properties
     {
         [Header(Leaf surface)]
-        [HideInInspector] _LucentSkipBaseAlpha("Skip Base Alpha", Float) = 0
         [MainTexture] _BaseMap("Leaf Albedo", 2D) = "white" {}
         [MainColor] _BaseColor("Leaf Tint", Color) = (1,1,1,1)
         [NoScaleOffset] _CoverageMap("Silhouette (R)", 2D) = "white" {}
+        [Enum(Combined,0,Base Alpha,1,Coverage Map,2)] _AlphaSource("Alpha Source", Float) = 0
+        [ToggleUI] _AlphaTestedShadows("Alpha-Tested Shadows", Float) = 1
         _Cutoff("Alpha Cutoff", Range(0,1)) = 0.4
         [Normal][NoScaleOffset] _BumpMap("Leaf Normal", 2D) = "bump" {}
         _BumpScale("Vein Strength", Range(0,2)) = 0.6

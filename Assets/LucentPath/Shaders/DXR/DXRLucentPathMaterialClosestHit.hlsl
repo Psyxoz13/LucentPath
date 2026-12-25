@@ -48,22 +48,26 @@ float2 GetLucentPathRayTracingUv(AttributeData attributes)
 float GetLucentPathRayTracingBaseAlpha(AttributeData attributes)
 {
     float2 uv = GetLucentPathRayTracingUv(attributes) * _BaseMap_ST.xy + _BaseMap_ST.zw;
-#if defined(LUCENT_FOLIAGE)
-    float coverage = SAMPLE_TEXTURE2D_LOD(_CoverageMap, sampler_BaseMap, uv, 0.0).r;
     float alpha = _BaseColor.a;
     [branch]
-    if (_LucentSkipBaseAlpha == 0.0 && coverage != 0.0)
-        alpha *= SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0.0).a;
-    return saturate(alpha * coverage);
-#else
-    float alpha = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0.0).a * _BaseColor.a;
-#if defined(LUCENT_PATH_OPENPBR_SHADER)
-    alpha *= _OpenPbrGeometryOpacity;
     if (_AlphaClip > 0.5)
-        alpha *= SAMPLE_TEXTURE2D_LOD(_CoverageMap, sampler_BaseMap, uv, 0.0).r;
+    {
+        float coverage = 1.0;
+        [branch]
+        if (_AlphaSource != 1.0)
+            coverage = SAMPLE_TEXTURE2D_LOD(_CoverageMap, sampler_BaseMap, uv, 0.0).r;
+        [branch]
+        if (_AlphaSource != 2.0 && coverage != 0.0)
+            alpha *= SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0.0).a;
+#if !defined(LUCENT_FOLIAGE)
+        alpha *= _OpenPbrGeometryOpacity;
+#endif
+        return saturate(alpha * coverage);
+    }
+#if !defined(LUCENT_FOLIAGE)
+    alpha *= SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0.0).a * _OpenPbrGeometryOpacity;
 #endif
     return saturate(alpha);
-#endif
 }
 #endif
 
@@ -263,6 +267,8 @@ void AnyHitMain(inout RayPayload payload : SV_RayPayload, AttributeData attribut
 {
     if (_AlphaClip > 0.5)
     {
+        if ((payload.g6 & LUCENT_PAYLOAD_SHADOW) != 0u && _AlphaTestedShadows < 0.5)
+            IgnoreHit();
         if (GetLucentPathRayTracingBaseAlpha(attributes) < _Cutoff)
             IgnoreHit();
     }

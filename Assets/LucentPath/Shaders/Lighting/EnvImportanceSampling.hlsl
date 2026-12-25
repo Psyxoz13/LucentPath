@@ -137,7 +137,7 @@ bool SampleEnvironmentImportance(float u1, float2 jitter, out float3 outDirectio
     return outPdf > 0.0;
 }
 
-#if defined(LUCENT_ENVIRONMENT_PRESAMPLED) || defined(LUCENT_BUILD_ENVIRONMENT_SAMPLES)
+#if defined(LUCENT_ENVIRONMENT_PRESAMPLED) || defined(LUCENT_BUILD_ENVIRONMENT_SAMPLES) || defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
 struct EnvironmentSample
 {
     float4 directionPdf;
@@ -145,7 +145,7 @@ struct EnvironmentSample
 };
 #endif
 
-#if defined(LUCENT_PATH_SHADE_NEE_ONLY) && defined(LUCENT_ENVIRONMENT_PRESAMPLED)
+#if defined(LUCENT_ENVIRONMENT_PRESAMPLED) || defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
 StructuredBuffer<EnvironmentSample> _EnvironmentSamples;
 
 bool SamplePresampledEnvironment(uint2 pixel, uint bounce, float u, out float3 direction, out float3 radiance, out float pdf)

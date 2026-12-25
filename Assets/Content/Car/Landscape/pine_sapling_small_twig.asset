@@ -53,6 +53,8 @@ Material:
     - _LucentMaterialIndex: 35
     m_Floats:
     - _AlphaClip: 1
+    - _AlphaTestedShadows: 1
+    - _AlphaSource: 2
     - _BumpScale: 1
     - _Cull: 2
     - _Cutoff: 0.22

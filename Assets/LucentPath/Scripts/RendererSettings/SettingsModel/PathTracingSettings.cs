@@ -34,7 +34,6 @@ namespace LucentPath.Rendering.Settings
         public int TransmissionBounces = 4;
         public int RussianRouletteStart = 3;
         public bool IsEnvironmentNee = true;
-        public bool IsAlphaTestedShadowTracing;
         public int LightNeeRisCandidates = 1;
         public bool IsEmissiveSurfelNee = false;
         public int EmissiveSurfelNeeMaxCandidates = 32;

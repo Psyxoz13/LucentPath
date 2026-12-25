@@ -55,6 +55,8 @@ Shader "Path Tracing RP/Default"
         _BumpScale("Normal Scale", Range(0,2)) = 1
         [NoScaleOffset]_CoverageMap("Cutout Mask (R)", 2D) = "white" {}
         [Toggle]_AlphaClip("Alpha Clip", Float) = 0
+        [Enum(Combined,0,Base Alpha,1,Coverage Map,2)] _AlphaSource("Alpha Source", Float) = 0
+        [ToggleUI] _AlphaTestedShadows("Alpha-Tested Shadows", Float) = 1
         _Cutoff("Cutoff", Range(0,1)) = 0.5
         [Enum(Off,0,Front,1,Back,2)] _Cull("Cull", Float) = 2
         [HideInInspector]_LucentMaterialIndex("Lucent Material Index", Integer) = 0

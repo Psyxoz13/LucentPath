@@ -56,6 +56,8 @@
         float _OpenPbrGeometryThinWalled;
         float _BumpScale;
         float _AlphaClip;
+        float _AlphaSource;
+        float _AlphaTestedShadows;
         float _Cutoff;
         float _Cull;
         int _LucentMaterialIndex;
@@ -125,7 +127,11 @@
         float4 baseColor = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv) * _BaseColor;
         float alpha = saturate(baseColor.a * _OpenPbrGeometryOpacity);
         if (_AlphaClip > 0.5)
-            clip(alpha * SAMPLE_TEXTURE2D(_CoverageMap, sampler_BaseMap, uv).r - _Cutoff);
+        {
+            float coverage = _AlphaSource == 1.0 ? 1.0 : SAMPLE_TEXTURE2D(_CoverageMap, sampler_BaseMap, uv).r;
+            float baseAlpha = _AlphaSource == 2.0 ? _BaseColor.a * _OpenPbrGeometryOpacity : alpha;
+            clip(saturate(baseAlpha * coverage) - _Cutoff);
+        }
 
         float4 materialSample = SAMPLE_TEXTURE2D(_MetallicRoughnessMap, sampler_MetallicRoughnessMap, uv);
         float metalness = saturate(_OpenPbrBaseMetalness * materialSample.r);

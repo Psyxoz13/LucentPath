@@ -51,6 +51,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _OpenPbrSubsurfaceUseBaseMap: 1
+    - _AlphaTestedShadows: 1
     - _AlphaClip: 1
     - _BumpScale: 0.26
     - _Cull: 0

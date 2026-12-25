@@ -8,8 +8,6 @@ namespace UnityEngine.Rendering.Universal
 {
     public sealed class LucentPathInstanceBatches : IDisposable
     {
-        private static readonly int _baseMap = Shader.PropertyToID("_BaseMap");
-        private static readonly int _skipBaseAlpha = Shader.PropertyToID("_LucentSkipBaseAlpha");
         private const float _foliageErrorScale = 0.5f;
 
         private struct Instance
@@ -144,12 +142,6 @@ namespace UnityEngine.Rendering.Universal
                         material.shader = source.shader;
                     material.CopyPropertiesFromMaterial(source);
                     material.enableInstancing = true;
-                    if (source.shader.name == "Path Tracing RP/Foliage")
-                    {
-                        var texture = material.GetTexture(_baseMap);
-                        var skipAlpha = texture && !GraphicsFormatUtility.HasAlphaChannel(texture.graphicsFormat);
-                        material.SetFloat(_skipBaseAlpha, skipAlpha ? 1f : 0f);
-                    }
                 }
 
                 batch.IsFoliage = source.shader.name == "Path Tracing RP/Foliage";

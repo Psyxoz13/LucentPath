@@ -78,9 +78,11 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints:
-    - _LucentMaterialIndex: 92
+    - _LucentMaterialIndex: 19
     m_Floats:
     - _AlphaClip: 1
+    - _AlphaSource: 1
+    - _AlphaTestedShadows: 1
     - _BumpScale: 0.5
     - _Cull: 2
     - _Cutoff: 0.5

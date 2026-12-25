@@ -10,14 +10,14 @@
 #define LUCENT_SURVIVING_PATH_ARGS_INDEX 5u
 
 #if defined(LUCENT_CLEAR_SHADOW_KEYS)
-RWStructuredBuffer<uint4> _MaterialCache;
+RWStructuredBuffer<uint> _MaterialCache;
 int _MaterialCacheCapacity;
 
 [numthreads(256, 1, 1)]
 void CSClearShadowKeys(uint3 id : SV_DispatchThreadID)
 {
     for (uint i = id.x; i < (uint)_MaterialCacheCapacity; i += 65535u * 256u)
-        _MaterialCache[i].w = 0u;
+        _MaterialCache[i] = 0u;
 }
 #elif defined(LUCENT_PATH_REUSE_COMPACT)
 int _Width;

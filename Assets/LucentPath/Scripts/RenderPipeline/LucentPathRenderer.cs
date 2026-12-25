@@ -1236,7 +1236,7 @@ namespace LucentPath.Rendering
 
             _resources.MaterialCache?.Release();
 
-            var stride = System.Runtime.InteropServices.Marshal.SizeOf<MaterialCacheEntry>();
+            var stride = sizeof(uint);
 
             _resources.MaterialCache = new ComputeBuffer(capacity, stride, ComputeBufferType.Structured);
         }

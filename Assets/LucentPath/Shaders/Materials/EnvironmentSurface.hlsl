@@ -27,13 +27,14 @@ CBUFFER_START(UnityPerMaterial)
     float _WaterTurbidity;
     float _OpenPbrSpecularIOR;
 #else
-    float _LucentSkipBaseAlpha;
     float4 _BaseMap_ST;
     float4 _BaseColor;
     float4 _LeafScatterColor;
     float _LeafScatterWeight;
     float _LeafForwardFraction;
     float _OpenPbrSpecularWeight;
+    float _AlphaSource;
+    float _AlphaTestedShadows;
     float _Cutoff;
     float _BumpScale;
 #endif
@@ -78,7 +79,9 @@ float4 FragForward(EnvironmentVaryings input) : SV_Target
 {
 #if defined(LUCENT_FOLIAGE)
     float4 leaf = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
-    clip(leaf.a * SAMPLE_TEXTURE2D(_CoverageMap, sampler_BaseMap, input.uv).r - _Cutoff);
+    float coverage = _AlphaSource == 1.0 ? 1.0 : SAMPLE_TEXTURE2D(_CoverageMap, sampler_BaseMap, input.uv).r;
+    float baseAlpha = _AlphaSource == 2.0 ? _BaseColor.a : leaf.a;
+    clip(saturate(baseAlpha * coverage) - _Cutoff);
 #endif
     uint2 size = (uint2)max(_ScreenParams.xy, 1.0.xx);
     uint2 pixel = min((uint2)input.positionCS.xy, size - 1u);
