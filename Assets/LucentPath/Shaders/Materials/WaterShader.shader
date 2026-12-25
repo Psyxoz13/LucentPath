@@ -63,4 +63,6 @@ Shader "Path Tracing RP/Water"
             ENDHLSL
         }
     }
+
+    CustomEditor "LucentPath.EditorUi.Materials.LucentPathEnvironmentShaderGUI"
 }

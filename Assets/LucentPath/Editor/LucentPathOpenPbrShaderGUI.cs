@@ -4,11 +4,8 @@ using UnityEngine;
 
 namespace LucentPath.EditorUi.Materials
 {
-    public class LucentPathOpenPbrShaderGUI : ShaderGUI
+    public class LucentPathOpenPbrShaderGUI : LucentPathMaterialShaderGUI
     {
-        private MaterialEditor _materialEditor;
-        private MaterialProperty[] _properties;
-
         private MaterialProperty _baseMap;
         private MaterialProperty _baseColor;
         private MaterialProperty _materialMap;
@@ -55,13 +52,9 @@ namespace LucentPath.EditorUi.Materials
         private MaterialProperty _cutoff;
         private MaterialProperty _cull;
 
-        private EditorChrome _chrome;
-
         private bool _isOpenPbrShown = true;
         private bool _isGeometryShown = true;
         private bool _isRasterShown = true;
-
-        private static readonly RectOffset _shaderCardPadding = new(-14, 44, 0, 10);
 
         private static readonly GUIContent _baseMapContent = new(
             "Base Map",
@@ -98,11 +91,9 @@ namespace LucentPath.EditorUi.Materials
 
         public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
         {
-            _materialEditor = materialEditor;
-            _properties = properties;
+            BindEditor(materialEditor, properties);
 
             CacheProperties(properties);
-            EnsureStyles();
 
             _chrome.DrawVisibleBackground();
             _chrome.DrawFullWidthHeader(GetHeaderTitle(), GetHeaderSubtitle());
@@ -206,7 +197,7 @@ namespace LucentPath.EditorUi.Materials
         private void DrawSubsurfaceCard()
         {
             DrawProperty(_subsurfaceWeight);
-            DrawProperty(_subsurfaceUseBaseMap, new GUIContent("Use Base Map for Subsurface", "Multiply Subsurface Color by the Base Map RGB without the Base Color tint."));
+            DrawToggle(_subsurfaceUseBaseMap, new GUIContent("Use Base Map for Subsurface", "Multiply Subsurface Color by the Base Map RGB without the Base Color tint."));
             if (_subsurfaceMap != null)
                 _chrome.DrawTexturePropertySingleLine(_materialEditor, new GUIContent("Subsurface Map", "Optional RGB multiplier using Base Map UVs. Disable Use Base Map for Subsurface for independent color."), _subsurfaceMap);
             DrawProperty(_subsurfaceColor);
@@ -260,13 +251,13 @@ namespace LucentPath.EditorUi.Materials
         private void DrawOpacityCard()
         {
             DrawProperty(_geometryOpacity);
-            DrawProperty(_geometryThinWalled);
-            DrawProperty(_alphaClip);
+            DrawToggle(_geometryThinWalled);
+            DrawToggle(_alphaClip);
 
             if (IsEnabled(_alphaClip))
             {
                 EditorGUI.indentLevel++;
-                DrawProperty(_alphaTestedShadows, new GUIContent("Alpha-Tested Shadows",
+                DrawToggle(_alphaTestedShadows, new GUIContent("Alpha-Tested Shadows",
                     "When disabled, shadow rays pass through this cutout material. Camera and reflection rays still use the cutout."));
                 DrawProperty(_alphaSource);
                 if (_coverageMap != null && (_alphaSource == null || _alphaSource.hasMixedValue || _alphaSource.floatValue != 1f))
@@ -290,64 +281,6 @@ namespace LucentPath.EditorUi.Materials
         private void DrawAdvancedCard()
         {
             DrawProperty(_cull);
-        }
-
-        private void DrawSection(string title, string hint, System.Func<bool> getExpanded, System.Action<bool> setExpanded, System.Action drawContent)
-        {
-            var current = getExpanded?.Invoke() ?? true;
-
-            _chrome.DrawSectionShell(title, hint, current, () => setExpanded?.Invoke(current == false), drawContent);
-        }
-
-        private void DrawCard(string title, string hint, System.Action drawContent)
-        {
-            _chrome.DrawCard(title, hint, _shaderCardPadding, () => _chrome.DrawWithPipelineFieldStyling(drawContent));
-        }
-
-        private void DrawProperty(MaterialProperty property, GUIContent content = null)
-        {
-            if (property == null)
-            {
-                return;
-            }
-
-            if (property.propertyType == UnityEngine.Rendering.ShaderPropertyType.Range)
-            {
-                DrawRangeProperty(property, content ?? new GUIContent(property.displayName));
-
-                return;
-            }
-
-            _materialEditor.ShaderProperty(property, content ?? new GUIContent(property.displayName));
-        }
-
-        private void DrawRangeProperty(MaterialProperty property, GUIContent content)
-        {
-            var limits = property.rangeLimits;
-            var rowRect = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
-            var previousMixedValue = EditorGUI.showMixedValue;
-
-            try
-            {
-                EditorGUI.showMixedValue = property.hasMixedValue;
-
-                EditorGUI.BeginChangeCheck();
-
-                var newValue = EditorGUI.Slider(rowRect, content, property.floatValue, limits.x, limits.y);
-
-                if (EditorGUI.EndChangeCheck() == false)
-                {
-                    return;
-                }
-
-                _materialEditor.RegisterPropertyChangeUndo(content?.text ?? property.displayName);
-
-                property.floatValue = newValue;
-            }
-            finally
-            {
-                EditorGUI.showMixedValue = previousMixedValue;
-            }
         }
 
         private void CacheProperties(MaterialProperty[] properties)
@@ -399,18 +332,6 @@ namespace LucentPath.EditorUi.Materials
             _cull = Find("_Cull", properties);
         }
 
-        private MaterialProperty Find(string name, MaterialProperty[] properties)
-        {
-            return FindProperty(name, properties, false);
-        }
-
-        private void EnsureStyles()
-        {
-            _chrome ??= new EditorChrome(useSdfCardRounding: true);
-
-            _chrome.EnsureStyles();
-        }
-
         private string GetHeaderTitle()
         {
             if (_materialEditor != null && _materialEditor.targets != null && _materialEditor.targets.Length > 1)
@@ -426,11 +347,6 @@ namespace LucentPath.EditorUi.Materials
         private string GetHeaderSubtitle()
         {
             return "OpenPBR v1.1.1 RGB surface. Spectral-only dispersion controls are intentionally not exposed.";
-        }
-
-        private static bool IsEnabled(MaterialProperty property)
-        {
-            return property != null && (property.hasMixedValue || property.floatValue > .5f);
         }
     }
 }

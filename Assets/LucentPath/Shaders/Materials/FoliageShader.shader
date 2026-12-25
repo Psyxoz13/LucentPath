@@ -71,4 +71,6 @@ Shader "Path Tracing RP/Foliage"
             ENDHLSL
         }
     }
+
+    CustomEditor "LucentPath.EditorUi.Materials.LucentPathEnvironmentShaderGUI"
 }

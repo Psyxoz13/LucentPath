@@ -828,7 +828,6 @@ namespace LucentPath.EditorUi.Core
         {
             var headerPadding = Metrics.CardPadding;
             var headerWidth = Mathf.Max(1f, cardRect.width - headerPadding.left - headerPadding.right);
-            var contentWidth = Mathf.Max(1f, cardRect.width - padding.left - padding.right);
 
             GUILayout.Space(headerPadding.top);
 
@@ -867,7 +866,7 @@ namespace LucentPath.EditorUi.Core
             {
                 GUILayout.Space(padding.left);
 
-                EditorGUILayout.BeginVertical(GUILayout.Width(contentWidth), GUILayout.ExpandWidth(false));
+                EditorGUILayout.BeginVertical(GUILayout.ExpandWidth(true));
 
                 try
                 {
@@ -880,7 +879,7 @@ namespace LucentPath.EditorUi.Core
                     EditorGUILayout.EndVertical();
                 }
 
-                GUILayout.FlexibleSpace();
+                GUILayout.Space(padding.right);
             }
             finally
             {
@@ -1291,8 +1290,9 @@ namespace LucentPath.EditorUi.Core
 
         private static void DrawCheckmark(Color[] pixels, int size, Color color)
         {
-            DrawLine(pixels, size, new Vector2(9.5f, 16f), new Vector2(14f, 20.5f), color, 2.2f);
-            DrawLine(pixels, size, new Vector2(14f, 20.5f), new Vector2(23f, 10.5f), color, 2.2f);
+            var joint = new Vector2(14f, size - 20.5f);
+            DrawLine(pixels, size, new Vector2(9.5f, size - 16f), joint, color, 2.2f);
+            DrawLine(pixels, size, joint, new Vector2(23f, size - 10.5f), color, 2.2f);
         }
 
         private static void DrawLine(Color[] pixels, int size, Vector2 start, Vector2 end, Color color, float thickness)
