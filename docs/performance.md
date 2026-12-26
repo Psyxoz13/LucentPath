@@ -1,4 +1,4 @@
-[LucentPath](../README.md) / GPU measurements
+[LucentPath](../README.md) / [Documentation](README.md) / GPU measurements
 
 # Measuring LucentPath in Kitchen
 

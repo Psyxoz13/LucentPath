@@ -1,12 +1,21 @@
 # LucentPath
 
-[English](README.md) · [Запуск и сборка](docs/running.md) · [Конвейер рендеринга](docs/rendering.md) · [Профилирование](docs/performance.md)
+[English](README.md) · [Документация](docs/README.md) · [Написание шейдеров](docs/shaders.md) · [Лицензия](LICENSE.md)
 
 LucentPath реализует трассировку путей реального времени с архитектурой wavefront. Рендерер интегрирован в Universal Render Pipeline (URP) через RenderGraph. Целевая платформа — Windows x64 с Direct3D 12 и DXR.
 
 ![Сцена Kitchen в LucentPath](docs/images/kitchen-91efa7c/overview.png)
 
 *Кадр Kitchen при 1920 × 1080 на GeForce RTX 5070. Нативная реконструкция, один сэмпл на пиксель.*
+
+## Оглавление
+
+- [Галерея Kitchen](#галерея-kitchen)
+- [Требования и запуск](#требования-и-запуск)
+- [Документация](#документация)
+- [Конвейер рендеринга](#конвейер-рендеринга)
+- [Сцены и профилирование](#сцены-и-профилирование)
+- [Лицензия](#лицензия)
 
 ## Галерея Kitchen
 
@@ -26,6 +35,16 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 ```
 
 Откройте проект через Unity Hub, загрузите [Kitchen](Assets/Scenes/Kitchen.unity) и включите Play Mode. В разделе **Window → Analysis → Rendering Debugger → LucentPath** выберите игровую камеру и проверьте **Reconstruction Active** и **Samples Per Pixel**. Параметры запуска DX12, управление камерой и сборка для Windows описаны в [руководстве по запуску](docs/running.md).
+
+## Документация
+
+- [Оглавление документации](docs/README.md)
+- [Запуск и сборка для Windows](docs/running.md)
+- [Настройка материалов](docs/shaders.md#material-authoring)
+- [Написание шейдеров на ShaderLab и HLSL](docs/shaders.md#writing-shaders)
+- [Таблица материалов и данные на GPU](docs/shaders.md#material-data-path)
+- [Проходы рендеринга](docs/rendering.md)
+- [Профилирование GPU](docs/performance.md)
 
 ## Конвейер рендеринга
 
@@ -50,4 +69,6 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 
 В [руководстве по профилированию](docs/performance.md) указаны ревизия рендерера, оборудование, параметры нагрузки и методика замеров Kitchen.
 
-Источники — [Unity 6.7](https://docs.unity3d.com/6000.7/Documentation/Manual/index.html), [HLSL](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl), [спецификация DXR](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html) и [спецификация OpenPBR](https://github.com/AcademySoftwareFoundation/OpenPBR).
+## Лицензия
+
+Исходный код LucentPath распространяется по [PolyForm Noncommercial 1.0.0](LICENSE.md). Условия сторонних компонентов и ассетов собраны на [странице лицензирования](docs/licensing.md).

@@ -1,4 +1,4 @@
-[LucentPath](../README.md) / Running the renderer
+[LucentPath](../README.md) / [Documentation](README.md) / Running the renderer
 
 # Running the renderer
 

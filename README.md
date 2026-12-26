@@ -1,12 +1,21 @@
 # LucentPath
 
-[Русский](README.ru.md) · [Setup and build](docs/running.md) · [Rendering pipeline](docs/rendering.md) · [Performance](docs/performance.md)
+[Русский](README.ru.md) · [Documentation](docs/README.md) · [Writing shaders](docs/shaders.md) · [License](LICENSE.md)
 
 LucentPath is a real-time wavefront path tracer integrated into Unity's Universal Render Pipeline (URP) through RenderGraph. It targets Windows x64 with Direct3D 12 and DXR.
 
 ![Kitchen scene rendered by LucentPath](docs/images/kitchen-91efa7c/overview.png)
 
 *Kitchen capture at 1920 × 1080 on a GeForce RTX 5070, using native reconstruction at one sample per pixel.*
+
+## Contents
+
+- [Kitchen gallery](#kitchen-gallery)
+- [Requirements and first run](#requirements-and-first-run)
+- [Documentation](#documentation)
+- [Rendering pipeline](#rendering-pipeline)
+- [Scenes and profiling](#scenes-and-profiling)
+- [License](#license)
 
 ## Kitchen gallery
 
@@ -26,6 +35,16 @@ git clone https://github.com/Psyxoz13/LucentPath.git
 ```
 
 Open the cloned project in Unity Hub, load [Kitchen](Assets/Scenes/Kitchen.unity) and enter Play mode. Under **Window → Analysis → Rendering Debugger → LucentPath**, select the game camera and check **Reconstruction Active** and **Samples Per Pixel**. See the [setup guide](docs/running.md) for DX12 launch arguments, camera controls and Windows build instructions.
+
+## Documentation
+
+- [Documentation index](docs/README.md)
+- [Setup and Windows build](docs/running.md)
+- [Materials](docs/shaders.md#material-authoring)
+- [Writing ShaderLab and HLSL shaders](docs/shaders.md#writing-shaders)
+- [Material table and GPU data layout](docs/shaders.md#material-data-path)
+- [Frame pipeline](docs/rendering.md)
+- [GPU profiling](docs/performance.md)
 
 ## Rendering pipeline
 
@@ -50,4 +69,6 @@ Start with the [URP renderer](Assets/LucentPath/Scripts/RenderPipeline/UrpRender
 
 The [profiling guide](docs/performance.md) records the renderer revision, hardware, workload and capture procedure for the published Kitchen timings.
 
-References: [Unity 6.7](https://docs.unity3d.com/6000.7/Documentation/Manual/index.html), [HLSL](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl), [DXR specification](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html), [OpenPBR specification](https://github.com/AcademySoftwareFoundation/OpenPBR).
+## License
+
+LucentPath's original source uses the [PolyForm Noncommercial License 1.0.0](LICENSE.md). See the [third-party notices](docs/licensing.md) for bundled components and assets.

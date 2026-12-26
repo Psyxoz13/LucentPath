@@ -1,4 +1,4 @@
-[LucentPath](../README.md) / Inside a frame
+[LucentPath](../README.md) / [Documentation](README.md) / Inside a frame
 
 # Inside a frame
 
