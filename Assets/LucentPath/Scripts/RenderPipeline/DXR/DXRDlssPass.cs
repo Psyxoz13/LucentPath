@@ -9,6 +9,8 @@ namespace LucentPath.Rendering
     {
         private readonly DXRPipelineResources _context;
 
+        private DlssRenderPlan _optimalPlan;
+
         public DXRDlssPass(DXRPipelineResources context)
         {
             _context = context;
@@ -57,7 +59,15 @@ namespace LucentPath.Rendering
             if (DlssBackend.IsCompiled && !DlssBackend.IsInitialized && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12)
                 LucentPathStreamlineNative.PrepareSharedNgx(_context.Asset.StreamlineSettings, settings.ProjectId);
 
-            if (DlssBackend.TryInitialize(settings, out string initError) == false)
+            string projectId = settings.ProjectId;
+            if (!DlssBackend.IsInitialized && (!System.Guid.TryParse(projectId, out var id) || id == System.Guid.Empty))
+            {
+                var streamline = _context.Asset.StreamlineSettings;
+                projectId = System.Guid.TryParse(streamline?.ProjectId, out id) && id != System.Guid.Empty
+                    ? id.ToString() : streamline?.UnityProjectId;
+            }
+
+            if (!DlssBackend.TryInitialize(projectId, out string initError))
             {
                 WarnOnce(initError);
 
@@ -68,6 +78,10 @@ namespace LucentPath.Rendering
 
                 return DlssRenderPlan.Native(outputWidth, outputHeight);
             }
+
+            if (_optimalPlan.IsIntegration && _optimalPlan.OutputWidth == outputWidth &&
+                _optimalPlan.OutputHeight == outputHeight && _optimalPlan.SettingsHash == settingsHash)
+                return _optimalPlan;
 
             int inputWidth = 0;
             int inputHeight = 0;
@@ -85,6 +99,9 @@ namespace LucentPath.Rendering
             {
                 inputWidth = optimal.RenderWidth;
                 inputHeight = optimal.RenderHeight;
+                _optimalPlan = new DlssRenderPlan(true, Mathf.Clamp(inputWidth, 1, outputWidth),
+                    Mathf.Clamp(inputHeight, 1, outputHeight), outputWidth, outputHeight, settings.Quality, settingsHash);
+                return _optimalPlan;
             }
             else
             {

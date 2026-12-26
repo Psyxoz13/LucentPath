@@ -156,21 +156,19 @@ namespace LucentPath.Rendering
             bool isFrameGenerationCamera = false)
         {
             bool debugView = settings.DebugVisualization != LucentPathDebugVisualizationMode.None;
-            var denoiserMode = _resources.Asset.ATrousSettings.Mode;
+            bool useRayReconstruction = _streamlineDlssRR.TryResolveRenderPlan(
+                camera, outputWidth, outputHeight, debugView, out var dlssPlan);
+            var denoiserMode = useRayReconstruction ? NativeDenoiserMode.Native : _resources.Asset.ATrousSettings.Mode;
             bool nativeFullRate = denoiserMode != NativeDenoiserMode.Native;
-            var dlssPlan = DlssRenderPlan.Native(outputWidth, outputHeight);
-            bool useRayReconstruction = !nativeFullRate &&
-                _streamlineDlssRR.TryResolveRenderPlan(camera, outputWidth, outputHeight, debugView, out dlssPlan);
             if (!useRayReconstruction)
             {
                 var streamline = _resources.Asset.StreamlineSettings;
-                dlssPlan = !nativeFullRate && streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
+                dlssPlan = streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
                     ? DlssRenderPlan.Native(outputWidth, outputHeight)
                     : _dlss.ResolveRenderPlan(camera, outputWidth, outputHeight, debugView);
             }
-            bool upscaling = dlssPlan.IsIntegration &&
-                (dlssPlan.InputWidth < dlssPlan.OutputWidth || dlssPlan.InputHeight < dlssPlan.OutputHeight);
-            bool allowSparseShading = !nativeFullRate && !useRayReconstruction && !upscaling;
+            bool allowSparseShading = !nativeFullRate && !useRayReconstruction &&
+                _resources.CheckerboardResolve.Compute != null;
             bool useCheckerboard = allowSparseShading && _resources.Asset.CheckerboardSettings.IsEnabled;
 
             var state = _cameraResources.GetCameraState(camera);
@@ -206,10 +204,8 @@ namespace LucentPath.Rendering
                 state.Reblur = null;
             }
 
-            if (dlssPlan.IsIntegration == false)
-            {
-                state.DlssUpscaler.ReleaseResources();
-            }
+            if (!dlssPlan.IsIntegration || useRayReconstruction)
+                state.DlssUpscaler.ReleaseResources(cmd);
 
             var dlssSettings = _resources.Asset.DlssSettings;
             var taaSettings = _resources.Asset.TaaSettings;
@@ -226,8 +222,7 @@ namespace LucentPath.Rendering
             var lensState = CameraLensState.Resolve(camera);
             _cameraResources.EnsureStableTaaGuides(state, useNativeTaaJitter, useNativeTaaJitter && lensState.ApertureRadius == 0f);
             var sampling = settings.Adaptive;
-            bool adaptive = sampling.IsEnabled && allowSparseShading &&
-                _resources.CheckerboardResolve.Compute != null;
+            bool adaptive = sampling.IsEnabled && allowSparseShading;
             int percent = adaptive ? Mathf.Clamp(sampling.ShadedPixels, 25, 100) : 0;
             int pixels = state.Width * state.Height;
             int budget = adaptive ? Mathf.Max(1, (int)(((long)pixels * percent + 50) / 100)) : 0;
@@ -242,15 +237,18 @@ namespace LucentPath.Rendering
 
             DXRPresentationPass.GetClipSpaceZRange(out float nearClipNdc, out float farClipNdc);
 
-            var renderSettingsHash = lensState.AppendHash(GetRenderSettingsHash(_resources.Asset, settings));
+            var renderSettingsHash = lensState.AppendHash(GetRenderSettingsHash(_resources.Asset, settings, useRayReconstruction));
             renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useReblur ? 2 : (nativeFullRate ? 1 : 0));
             renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useNativeTaaJitter ? 1 : 0);
             renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, useCheckerboard ? 1 : 0);
-            var reconstruction = _resources.Asset.CheckerboardSettings;
-            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.FullRateHistoryFrames);
-            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.ReconstructionRadius);
-            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.NeighborNormalThreshold.GetHashCode());
-            renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.NeighborDepthThreshold.GetHashCode());
+            if (allowSparseShading)
+            {
+                var reconstruction = _resources.Asset.CheckerboardSettings;
+                renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.FullRateHistoryFrames);
+                renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.ReconstructionRadius);
+                renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.NeighborNormalThreshold.GetHashCode());
+                renderSettingsHash = HashHelper.AppendHash(renderSettingsHash, reconstruction.NeighborDepthThreshold.GetHashCode());
+            }
 #if UNITY_EDITOR
             int editorCameraHash = GetEditorCameraHash(camera, dlssPlan, lensState);
             int editorInvalidationVersion = EditorRenderInvalidation.Version;
@@ -260,13 +258,15 @@ namespace LucentPath.Rendering
 
 #endif
 
-            bool reconstructionChanged = state.IsLastDlssActive != dlssPlan.IsIntegration ||
+            bool reconstructionChanged = state.IsLastPresentationUsedDlss != dlssPlan.IsIntegration ||
                 state.IsLastRayReconstructionActive != useRayReconstruction ||
                 state.LastDlssQuality != (int)dlssPlan.Quality ||
                 state.LastDlssSettingsHash != dlssPlan.SettingsHash;
             string resetReason = null;
             if (!state.IsValid)
                 resetReason = "Camera or render targets initialized";
+            else if (state.LastOrthographic != (camera.orthographic ? 1 : 0))
+                resetReason = "Camera projection type changed";
             else if (reconstructionChanged)
                 resetReason = "Reconstruction changed";
             else if (previousSettings.SurfaceBounces != settings.SurfaceBounces ||
@@ -284,7 +284,7 @@ namespace LucentPath.Rendering
                     resetReason ??= "Editor camera or scene changed";
 
                 bool workBudgetChanged = previousSettings.SamplesPerPixel != settings.SamplesPerPixel ||
-                    !previousSettings.Adaptive.Equals(settings.Adaptive) ||
+                    (allowSparseShading && !previousSettings.Adaptive.Equals(settings.Adaptive)) ||
                     (!useRayReconstruction &&
                         (previousSettings.SurfaceAtrousIterations != settings.SurfaceAtrousIterations ||
                          previousSettings.ReflectionAtrousIterations != settings.ReflectionAtrousIterations ||
@@ -304,7 +304,7 @@ namespace LucentPath.Rendering
                         settings,
                         state.IsLastPresentationUsedTaa ? state : null);
 
-                    RecordCameraDiagnostics(camera, settings, state.IsLastRayReconstructionActive, state.IsLastPresentationUsedDlss, useReblur, null);
+                    RecordCameraDiagnostics(camera, settings, dlssPlan, useCheckerboard, adaptive, state.IsLastRayReconstructionActive, state.IsLastPresentationUsedDlss, useReblur, null);
                     return false;
                 }
             }
@@ -338,6 +338,8 @@ namespace LucentPath.Rendering
 
             float pixelWidth = 2f / (Mathf.Max(1, dlssPlan.InputHeight) * Mathf.Max(Mathf.Abs(camera.projectionMatrix.m11), 1e-6f));
             cmd.SetGlobalFloat(PipelineShaderProperties.MotionTimeProperty, Application.isPlaying ? Time.time : 0f);
+            if (dlssPlan.IsIntegration && dlssPlan.InputWidth < dlssPlan.OutputWidth)
+                pixelWidth *= 0.5f * dlssPlan.InputWidth / dlssPlan.OutputWidth;
             cmd.SetGlobalVector("_LucentPixelSpread", new Vector4(camera.orthographic ? 0f : pixelWidth,
                 camera.orthographic ? pixelWidth : 0f, _resources.FrameIndex & 65535, 0f));
             cmd.SetGlobalVector(PipelineShaderProperties.CameraJitterUvProperty, cameraJitterUv);
@@ -360,7 +362,7 @@ namespace LucentPath.Rendering
 
             EnsureEmissiveSurfels();
             BindBlueNoiseGlobals(cmd);
-            bool usePresampledEnvironment = BindEnvironmentGlobals(cmd, camera, state.FrameSettings.SamplesPerPixel == 1 && !useRayReconstruction);
+            bool usePresampledEnvironment = BindEnvironmentGlobals(cmd, camera, state.FrameSettings.SamplesPerPixel == 1);
             _msLut.BakeIfNeeded(cmd);
             _msLut.BindGlobals(cmd);
 
@@ -483,6 +485,8 @@ namespace LucentPath.Rendering
 
             if (!streamlineRrSucceeded)
             {
+                if (useRayReconstruction)
+                    _pathTracingRayGen.DispatchSecondaryGuides(cmd, state);
                 if (useReblur)
                     state.Reblur.Prepare(cmd, state, _resources.PrepareReblur, nonJitteredGpuProj, view, resetHistory, groupsX, groupsY);
                 _pathTracingRayGen.DispatchAccumulation(cmd, state, groupsX, groupsY, useRayReconstruction);
@@ -522,22 +526,20 @@ namespace LucentPath.Rendering
                         dlssPlan.OutputWidth,
                         dlssPlan.OutputHeight,
                         jitterPixels,
-                        null,
-                        state.DlssTransparencyMask.rt,
-                        state.DlssBiasColorMask.rt);
+                        biasColorMask: state.DlssBiasColorMask.rt);
 
                     dlssSucceeded = state.DlssUpscaler.Execute(cmd, inputs, _resources.Asset.DlssSettings, resetHistory, out string dlssError);
 
                     if (dlssSucceeded == false)
                     {
-                        _dlss.WarnOnce($"DLSS execution failed: {dlssError}. Native rendering will be used after this frame.");
+                        _dlss.WarnOnce($"DLSS execution failed: {dlssError}. Presenting the denoised frame without DLSS SR.");
 
                         _resources.IsDlssRuntimeFailed = _resources.Asset.DlssSettings == null || _resources.Asset.DlssSettings.IsFallbackToNativeWhenUnavailable;
                     }
                 }
                 else
                 {
-                    _prepareBuffers.WarnOnce("Prepared depth/motion buffers are unavailable. Native rendering will be used after this frame.");
+                    _prepareBuffers.WarnOnce("Prepared depth/motion buffers are unavailable. Presenting the denoised frame without DLSS SR.");
 
                     _resources.IsDlssRuntimeFailed = _resources.Asset.DlssSettings == null || _resources.Asset.DlssSettings.IsFallbackToNativeWhenUnavailable;
                 }
@@ -616,7 +618,7 @@ namespace LucentPath.Rendering
 
             PresentCameraSource(cmd, camera, presentationSource, target, isTargetYFlipped, dlssPlan, dlssSucceeded || taaSucceeded,
                 settings, taaSucceeded ? state : null);
-            RecordCameraDiagnostics(camera, settings, streamlineRrSucceeded, dlssSucceeded, useReblur, resetReason);
+            RecordCameraDiagnostics(camera, settings, dlssPlan, useCheckerboard, adaptive, streamlineRrSucceeded, dlssSucceeded, useReblur, resetReason);
 
             state.LastViewProj = nonJitteredViewProj;
             state.LastNonJitteredGpuProjection = nonJitteredGpuProj;
@@ -625,7 +627,6 @@ namespace LucentPath.Rendering
             state.LastCameraWorldPos = camera.transform.position;
             state.LastOrthographic = camera.orthographic ? 1 : 0;
             state.LastRenderSettingsHash = renderSettingsHash;
-            state.IsLastDlssActive = dlssPlan.IsIntegration;
             state.IsLastRayReconstructionActive = streamlineRrSucceeded;
             state.LastDlssQuality = (int)dlssPlan.Quality;
             state.LastDlssSettingsHash = dlssPlan.SettingsHash;
@@ -649,25 +650,30 @@ namespace LucentPath.Rendering
 #endif
         }
 
-        private void RecordCameraDiagnostics(Camera camera, LucentCameraRenderSettings settings, bool rr, bool dlss, bool reblur, string resetReason)
+        private void RecordCameraDiagnostics(Camera camera, LucentCameraRenderSettings settings, DlssRenderPlan plan,
+            bool checkerboard, bool adaptive, bool rr, bool dlss, bool reblur, string resetReason)
         {
             if (!Debug.isDebugBuild)
                 return;
 
+            string srName = _resources.Asset.DlssSettings?.IsDlaaMode == true ? "DLAA" : "DLSS Super Resolution";
             var requested = _resources.Asset.StreamlineSettings?.IsRuntimeActive == true ? "DLSS Ray Reconstruction" :
-                _resources.Asset.DlssSettings?.IsRuntimeActive == true ? "DLSS Super Resolution" : "Native";
-            var active = rr ? "DLSS Ray Reconstruction" : dlss ? "DLSS Super Resolution" : "Native";
+                _resources.Asset.DlssSettings?.IsRuntimeActive == true ? srName : "Native";
+            var active = rr ? "DLSS Ray Reconstruction" : dlss ? srName : "Native";
             var mode = _resources.Asset.ATrousSettings.Mode;
-            if (mode != NativeDenoiserMode.Native)
+            if (!rr && mode != NativeDenoiserMode.Native)
             {
-                requested = mode == NativeDenoiserMode.Reblur ? "REBLUR" : "Native Full Rate";
+                if (_resources.Asset.StreamlineSettings?.IsRuntimeActive != true)
+                {
+                    requested = mode == NativeDenoiserMode.Reblur ? "REBLUR" : "Native Full Rate";
+                    if (_resources.Asset.DlssSettings?.IsRuntimeActive == true)
+                        requested += " + " + srName;
+                }
                 active = reblur ? "REBLUR" : "Native Full Rate";
-                if (_resources.Asset.DlssSettings?.IsRuntimeActive == true)
-                    requested += " + DLSS Super Resolution";
                 if (dlss)
-                    active += " + DLSS Super Resolution";
+                    active += " + " + srName;
             }
-            LucentPathRenderingDebugger.Record(camera, settings, requested, active, resetReason);
+            LucentPathRenderingDebugger.Record(camera, settings, requested, active, resetReason, plan, checkerboard, adaptive);
         }
 
         private void PresentCameraSource(
@@ -952,7 +958,71 @@ namespace LucentPath.Rendering
                 _envImportance.TryPresample(cmd, _skyboxBaker.BakedCubemap, _resources.FrameIndex);
         }
 
-        private static int GetRenderSettingsHash(LucentPathRendererSettings asset, LucentCameraRenderSettings settings)
+        private static int AppendDenoiserHash(int hash, LucentPathRendererSettings asset)
+        {
+            var temporal = asset.TemporalHistorySettings;
+
+            if (temporal != null)
+            {
+                hash = HashHelper.AppendHash(hash, temporal.MaxHistoryLength);
+                hash = HashHelper.AppendHash(hash, temporal.LowConfidenceSpatialBlend);
+                hash = HashHelper.AppendHash(hash, temporal.GuideMinSignalWeight);
+                hash = HashHelper.AppendHash(hash, temporal.GuidePlanarNormalThreshold);
+                hash = HashHelper.AppendHash(hash, temporal.GuideMaxVirtualProjectionErrorPixels);
+                hash = HashHelper.AppendHash(hash, temporal.GuideMaxPlaneMotionMeters);
+            }
+
+            var rejection = asset.TemporalHistoryRejectionSettings;
+
+            if (rejection != null)
+            {
+                hash = HashHelper.AppendHash(hash, rejection.DepthRejectThreshold);
+                hash = HashHelper.AppendHash(hash, rejection.NormalRejectThreshold);
+                hash = HashHelper.AppendHash(hash, rejection.MotionRejectionStrength);
+                hash = HashHelper.AppendHash(hash, rejection.HistoryColorClipSigma);
+            }
+
+            var confidence = asset.TemporalHistoryConfidenceSettings;
+
+            if (confidence != null)
+            {
+                hash = HashHelper.AppendHash(hash, confidence.DepthConfidenceScale);
+                hash = HashHelper.AppendHash(hash, confidence.NormalConfidencePower);
+                hash = HashHelper.AppendHash(hash, confidence.ConfidencePower);
+                hash = HashHelper.AppendHash(hash, confidence.ConfidenceDitherStrength);
+            }
+
+            var recovery = asset.DisocclusionRecoverySettings;
+
+            if (recovery != null)
+            {
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapRadius);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapDepthRejectThreshold);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapNormalThreshold);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapDepthPhi);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapNormalPhi);
+                hash = HashHelper.AppendHash(hash, recovery.HistoryMissSpatialBlend);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapLuminancePhi);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapLuminanceFloor);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapVarianceCutoff);
+                hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapVarianceMinBlend);
+                hash = HashHelper.AppendHash(hash, recovery.HistoryFixRadius);
+                hash = HashHelper.AppendHash(hash, recovery.RepairVarianceBoost);
+            }
+
+            var atrous = asset.ATrousSettings;
+
+            if (atrous != null)
+            {
+                hash = HashHelper.AppendHash(hash, atrous.AtrousDepthPhi);
+                hash = HashHelper.AppendHash(hash, atrous.AtrousNormalPhi);
+                hash = HashHelper.AppendHash(hash, atrous.ReflectionPrePassRadius);
+            }
+
+            return hash;
+        }
+
+        private static int GetRenderSettingsHash(LucentPathRendererSettings asset, LucentCameraRenderSettings settings, bool useRayReconstruction)
         {
             unchecked
             {
@@ -972,64 +1042,8 @@ namespace LucentPath.Rendering
                     hash = HashHelper.AppendHash(hash, (int)settings.DebugVisualization);
                 }
 
-                var temporal = asset.TemporalHistorySettings;
-
-                if (temporal != null)
-                {
-                    hash = HashHelper.AppendHash(hash, temporal.MaxHistoryLength);
-                    hash = HashHelper.AppendHash(hash, temporal.LowConfidenceSpatialBlend);
-                    hash = HashHelper.AppendHash(hash, temporal.GuideMinSignalWeight);
-                    hash = HashHelper.AppendHash(hash, temporal.GuidePlanarNormalThreshold);
-                    hash = HashHelper.AppendHash(hash, temporal.GuideMaxVirtualProjectionErrorPixels);
-                    hash = HashHelper.AppendHash(hash, temporal.GuideMaxPlaneMotionMeters);
-                }
-
-                var rejection = asset.TemporalHistoryRejectionSettings;
-
-                if (rejection != null)
-                {
-                    hash = HashHelper.AppendHash(hash, rejection.DepthRejectThreshold);
-                    hash = HashHelper.AppendHash(hash, rejection.NormalRejectThreshold);
-                    hash = HashHelper.AppendHash(hash, rejection.MotionRejectionStrength);
-                    hash = HashHelper.AppendHash(hash, rejection.HistoryColorClipSigma);
-                }
-
-                var confidence = asset.TemporalHistoryConfidenceSettings;
-
-                if (confidence != null)
-                {
-                    hash = HashHelper.AppendHash(hash, confidence.DepthConfidenceScale);
-                    hash = HashHelper.AppendHash(hash, confidence.NormalConfidencePower);
-                    hash = HashHelper.AppendHash(hash, confidence.ConfidencePower);
-                    hash = HashHelper.AppendHash(hash, confidence.ConfidenceDitherStrength);
-                }
-
-                var recovery = asset.DisocclusionRecoverySettings;
-
-                if (recovery != null)
-                {
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapRadius);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapDepthRejectThreshold);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapNormalThreshold);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapDepthPhi);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapNormalPhi);
-                    hash = HashHelper.AppendHash(hash, recovery.HistoryMissSpatialBlend);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapLuminancePhi);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapLuminanceFloor);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapVarianceCutoff);
-                    hash = HashHelper.AppendHash(hash, recovery.SpatialBootstrapVarianceMinBlend);
-                    hash = HashHelper.AppendHash(hash, recovery.HistoryFixRadius);
-                    hash = HashHelper.AppendHash(hash, recovery.RepairVarianceBoost);
-                }
-
-                var atrous = asset.ATrousSettings;
-
-                if (atrous != null)
-                {
-                    hash = HashHelper.AppendHash(hash, atrous.AtrousDepthPhi);
-                    hash = HashHelper.AppendHash(hash, atrous.AtrousNormalPhi);
-                    hash = HashHelper.AppendHash(hash, atrous.ReflectionPrePassRadius);
-                }
+                if (!useRayReconstruction)
+                    hash = AppendDenoiserHash(hash, asset);
 
                 var firefly = asset.FireflySuppressionSettings;
 

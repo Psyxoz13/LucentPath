@@ -9,6 +9,7 @@ namespace LucentPath.Rendering
     {
         private readonly DXRPipelineResources _resources;
 
+        private DlssRenderPlan _optimalPlan;
         private string _lastWarning;
         private bool _hasIssuedEvaluate;
         private bool _needsRecoveryFence;
@@ -24,30 +25,42 @@ namespace LucentPath.Rendering
         {
             plan = default;
             var dlss = _resources.Asset.DlssSettings;
-            if (_resources.Asset.StreamlineSettings?.IsRuntimeActive != true || dlss == null ||
-                outputWidth < dlss.MinimumOutputWidth || outputHeight < dlss.MinimumOutputHeight)
+            if (_resources.Asset.StreamlineSettings?.IsRuntimeActive != true || dlss == null)
+                return false;
+
+            dlss.Validate();
+            if (outputWidth < dlss.MinimumOutputWidth || outputHeight < dlss.MinimumOutputHeight)
                 return false;
 
             if (!IsAvailable(camera, isDebugViewActive))
                 return false;
 
-            dlss.Validate();
             int inputWidth = outputWidth;
             int inputHeight = outputHeight;
             var quality = dlss.IsRuntimeActive ? dlss.Quality : DlssUpscaleMode.Quality;
-            if (quality != DlssUpscaleMode.DLAA && (!dlss.IsNvidiaOptimalSettingsPreferred ||
-                !LucentPathStreamlineNative.TryGetRayReconstructionOptimalSize((int)quality, outputWidth, outputHeight, out inputWidth, out inputHeight)))
+            var settings = _resources.Asset.StreamlineSettings;
+            int hash = System.HashCode.Combine(dlss.GetRuntimeConfigurationHash(), settings.DlaaPreset, settings.QualityPreset,
+                settings.BalancedPreset, settings.PerformancePreset, settings.UltraPerformancePreset,
+                settings.PreExposure, settings.ExposureScale);
+            if (_optimalPlan.IsIntegration && _optimalPlan.OutputWidth == outputWidth &&
+                _optimalPlan.OutputHeight == outputHeight && _optimalPlan.SettingsHash == hash)
+            {
+                plan = _optimalPlan;
+                return true;
+            }
+
+            bool optimal = quality != DlssUpscaleMode.DLAA && dlss.IsNvidiaOptimalSettingsPreferred &&
+                LucentPathStreamlineNative.TryGetRayReconstructionOptimalSize((int)quality, outputWidth, outputHeight, out inputWidth, out inputHeight);
+            if (quality != DlssUpscaleMode.DLAA && !optimal)
             {
                 inputWidth = Mathf.CeilToInt(outputWidth * dlss.FallbackRenderScale);
                 inputHeight = Mathf.CeilToInt(outputHeight * dlss.FallbackRenderScale);
             }
 
-            var settings = _resources.Asset.StreamlineSettings;
-            int hash = System.HashCode.Combine(dlss.GetRuntimeConfigurationHash(), settings.DlaaPreset, settings.QualityPreset,
-                settings.BalancedPreset, settings.PerformancePreset, settings.UltraPerformancePreset,
-                settings.PreExposure, settings.ExposureScale);
             plan = new DlssRenderPlan(true, Mathf.Clamp(inputWidth, 1, outputWidth), Mathf.Clamp(inputHeight, 1, outputHeight),
                 outputWidth, outputHeight, quality, hash);
+            if (optimal)
+                _optimalPlan = plan;
             return true;
         }
 
@@ -168,6 +181,12 @@ namespace LucentPath.Rendering
         private void WarnUnavailable(string error)
         {
             string message = $"DLSS-RR is unavailable: {error}";
+#if UNITY_EDITOR_WIN
+            if (error?.Contains("ErrorFeatureNotSupported") == true &&
+                !System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(UnityEditor.EditorApplication.applicationPath), "nvngx_dlssd.dll")))
+                message += " Check the driver and launch Unity with nvngx_dlssd.dll next to Unity.exe. The selected native denoiser is active instead of RR.";
+            else
+#endif
             if (DlssBackend.IsInitialized)
                 message += " Unity DLSS Super Resolution was already initialized. Restart Unity with Streamline and DLSS Ray Reconstruction enabled.";
 

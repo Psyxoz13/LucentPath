@@ -17,7 +17,7 @@ Open [Kitchen](../Assets/Scenes/Kitchen.unity) directly in the Editor. [ShaderWa
 
 After entering Play mode, select the game camera in **Window → Analysis → Rendering Debugger → LucentPath**. Wait for the camera to render. You should see the active reconstruction method, sample count, three bounce budgets and the reason for the last history reset.
 
-The shared renderer asset sets **Reconstruction Requested**. Feature availability and camera settings determine **Reconstruction Active**. When Ray Reconstruction is requested with the **Native** denoiser and its render plan is unavailable, the renderer uses native resolution if **Use DLSS SR If RR Is Unavailable** is off. Select Native explicitly for the gallery workflow below. [Reconstruction selection](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs) · [Streamline setup](../Native/LucentPathStreamline/README.md)
+The shared renderer asset sets **Reconstruction Requested**. Feature availability and camera settings determine **Reconstruction Active**. Ray Reconstruction takes priority over all three denoiser modes. The selected denoiser is retained for use outside RR. When RR is requested and its render plan is unavailable, the renderer uses native resolution if **Use DLSS SR If RR Is Unavailable** is off. Select Native explicitly for the gallery workflow below. [Reconstruction selection](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs) · [Streamline setup](../Native/LucentPathStreamline/README.md)
 
 ## Native setup
 

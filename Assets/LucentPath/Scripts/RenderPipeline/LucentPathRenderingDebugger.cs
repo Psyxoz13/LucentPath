@@ -26,6 +26,8 @@ namespace LucentPath.Rendering
             public string ActiveReconstruction;
             public string LastReset;
             public int ResetCount;
+            public DlssRenderPlan Plan;
+            public string Shading;
         }
 
         private static readonly Dictionary<EntityId, CameraInfo> _cameras = new();
@@ -84,6 +86,10 @@ namespace LucentPath.Rendering
             });
             AddValue(panel, "Reconstruction Requested", info => info.RequestedReconstruction);
             AddValue(panel, "Reconstruction Active", info => info.ActiveReconstruction);
+            AddValue(panel, "Render / Output", info =>
+                $"{info.Plan.InputWidth}×{info.Plan.InputHeight} / {info.Plan.OutputWidth}×{info.Plan.OutputHeight}");
+            AddValue(panel, "DLSS Mode", info => info.Plan.Quality.ToString());
+            AddValue(panel, "Shading", info => info.Shading);
             AddValue(panel, "Samples Per Pixel", info => info.Settings.SamplesPerPixel);
             AddValue(panel, "Bounces (Surface / Reflection / Transmission)", info =>
                 $"{info.Settings.SurfaceBounces} / {info.Settings.ReflectionBounces} / {info.Settings.TransmissionBounces}");
@@ -105,13 +111,17 @@ namespace LucentPath.Rendering
         public static TaaView ResolveTaaView(Camera camera) =>
             Debug.isDebugBuild && camera != null && _cameras.TryGetValue(camera.GetEntityId(), out var info) ? info.TaaInspection : TaaView.Final;
 
-        public static void Record(Camera camera, LucentCameraRenderSettings settings, string requested, string active, string reset)
+        public static void Record(Camera camera, LucentCameraRenderSettings settings, string requested, string active, string reset,
+            DlssRenderPlan plan, bool checkerboard, bool adaptive)
         {
             if (!Debug.isDebugBuild)
                 return;
 
             var info = GetCameraInfo(camera);
             info.Settings = settings;
+            info.Plan = plan;
+            info.Shading = checkerboard ? (adaptive ? "Adaptive + Checkerboard" : "Checkerboard") :
+                adaptive ? "Adaptive" : "Full Rate";
             info.RequestedReconstruction = requested;
             info.ActiveReconstruction = active;
             info.HasRendered = true;

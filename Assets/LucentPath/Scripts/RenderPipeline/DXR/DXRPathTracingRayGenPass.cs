@@ -75,7 +75,7 @@ namespace LucentPath.Rendering
             bool hasValidHistory,
             bool useFrameCameraJitter,
             Matrix4x4 invNonJitteredViewProj,
-            bool useWaveNee,
+            bool resolveSecondaryGuides,
             bool usePresampledEnvironment,
             bool useCheckerboard,
             bool captureReblurDistances)
@@ -374,7 +374,7 @@ namespace LucentPath.Rendering
                         cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, _shadowReplayArgs, state.ShadowReplayArgsBuffer);
                     }
                     var waveNee = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_WAVE_ENVIRONMENT");
-                    cmd.SetKeyword(_resources.ShadeNee.Compute, waveNee, useWaveNee);
+                    cmd.SetKeyword(_resources.ShadeNee.Compute, waveNee, true);
                     var singleAnalyticCandidate = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_SINGLE_ANALYTIC");
                     cmd.SetKeyword(_resources.ShadeNee.Compute, singleAnalyticCandidate,
                         _resources.Asset.PathTracingSettings.LightNeeRisCandidates <= 1);
@@ -592,21 +592,27 @@ namespace LucentPath.Rendering
 
                 cmd.SetGlobalInt(PathPlaneProperty, PathPlaneUnsplit);
 
-                cmd.BeginSample(_resolveSecondaryGuidesMarker);
-
-                DXRKernelLibrary.DispatchCompute(
-                    cmd,
-                    _resources.ResolveSecondaryGuides,
-                    Mathf.CeilToInt(state.Width / 8f),
-                    Mathf.CeilToInt(state.Height / 4f));
-
-                cmd.EndSample(_resolveSecondaryGuidesMarker);
+                if (resolveSecondaryGuides)
+                    DispatchSecondaryGuides(cmd, state);
 
                 if (adaptive || (useCheckerboard && !fullRate))
                     _kernels.DispatchCheckerboardResolve(cmd, state, groupsX, groupsY);
             }
 
             cmd.EndSample(_marker);
+        }
+
+        public void DispatchSecondaryGuides(CommandBuffer cmd, CameraState state)
+        {
+            cmd.BeginSample(_resolveSecondaryGuidesMarker);
+
+            DXRKernelLibrary.DispatchCompute(
+                cmd,
+                _resources.ResolveSecondaryGuides,
+                Mathf.CeilToInt(state.Width / 8f),
+                Mathf.CeilToInt(state.Height / 4f));
+
+            cmd.EndSample(_resolveSecondaryGuidesMarker);
         }
 
         public void DispatchAccumulation(CommandBuffer cmd, CameraState state, int groupsX, int groupsY, bool resetHistory)

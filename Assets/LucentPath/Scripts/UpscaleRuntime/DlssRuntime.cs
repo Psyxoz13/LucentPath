@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -123,8 +122,8 @@ namespace LucentPath.Upscale.DLSS
                 IsDepthInverted = SystemInfo.usesReversedZBuffer;
             }
 
-            MinimumOutputWidth = Mathf.Max(1, MinimumOutputWidth);
-            MinimumOutputHeight = Mathf.Max(1, MinimumOutputHeight);
+            MinimumOutputWidth = Mathf.Max(32, MinimumOutputWidth);
+            MinimumOutputHeight = Mathf.Max(32, MinimumOutputHeight);
             FallbackRenderScale = Mathf.Clamp(FallbackRenderScale, .3333333f, 1.0f);
             JitterScaleX = 1.0f;
             JitterScaleY = 1.0f;
@@ -293,7 +292,20 @@ namespace LucentPath.Upscale.DLSS
                 return false;
             }
 
-            if (InputWidth <= 0 || InputHeight <= 0 || OutputWidth <= 0 || OutputHeight <= 0)
+            if (ColorInput == ColorOutput || !ColorOutput.enableRandomWrite)
+            {
+                error = "DLSS requires a separate UAV output texture.";
+                return false;
+            }
+
+            if (Exposure1x1 != null && (Exposure1x1.width != 1 || Exposure1x1.height != 1))
+            {
+                error = "DLSS exposure must be a 1x1 texture.";
+                return false;
+            }
+
+            if (InputWidth <= 0 || InputHeight <= 0 || OutputWidth < 32 || OutputHeight < 32 ||
+                InputWidth > OutputWidth || InputHeight > OutputHeight)
             {
                 error = $"Invalid DLSS dimensions: input={InputWidth}x{InputHeight}, output={OutputWidth}x{OutputHeight}.";
 
@@ -472,9 +484,9 @@ namespace LucentPath.Upscale.DLSS
 
             NvidiaGraphicsDevice device;
 
-            if (string.IsNullOrEmpty(projectId) == false)
+            if (Guid.TryParse(projectId, out var guid) && guid != Guid.Empty)
             {
-                device = NvidiaGraphicsDevice.device ?? NvidiaGraphicsDevice.CreateGraphicsDevice(projectId);
+                device = NvidiaGraphicsDevice.device ?? NvidiaGraphicsDevice.CreateGraphicsDevice(guid.ToString());
             }
             else
             {
@@ -504,7 +516,7 @@ namespace LucentPath.Upscale.DLSS
             return true;
 #else
             error = "DLSS backend is not compiled. Enable com.unity.modules.nvidia and add ENABLE_NVIDIA_MODULE to Standalone scripting defines.";
-            s_LastError = error;
+            _lastError = error;
             return false;
 #endif
         }
@@ -577,8 +589,9 @@ namespace LucentPath.Upscale.DLSS
         {
             switch (mode)
             {
-                case DlssUpscaleMode.Quality:
                 case DlssUpscaleMode.DLAA:
+                    return DLSSQuality.DLAA;
+                case DlssUpscaleMode.Quality:
                     return DLSSQuality.MaximumQuality;
                 case DlssUpscaleMode.Balanced:
                     return DLSSQuality.Balanced;
@@ -616,9 +629,7 @@ namespace LucentPath.Upscale.DLSS
                 return;
             }
 
-            var qualityPreset = settings.IsDlaaMode ? settings.DlaaPreset : settings.QualityPreset;
-
-            TrySetPresetMember(ref init, "presetQualityMode", qualityPreset, settings.IsWarnWhenPresetIsUnsupported);
+            TrySetPresetMember(ref init, "presetQualityMode", settings.QualityPreset, settings.IsWarnWhenPresetIsUnsupported);
             TrySetPresetMember(ref init, "presetBalancedMode", settings.BalancedPreset, settings.IsWarnWhenPresetIsUnsupported);
             TrySetPresetMember(ref init, "presetPerformanceMode", settings.PerformancePreset, settings.IsWarnWhenPresetIsUnsupported);
             TrySetPresetMember(ref init, "presetUltraPerformanceMode", settings.UltraPerformancePreset, settings.IsWarnWhenPresetIsUnsupported);
@@ -751,9 +762,12 @@ namespace LucentPath.Upscale.DLSS
 
         public bool IsContextAvailable => _isContextAvailable;
 
-        public void ReleaseResources()
+        public void ReleaseResources(CommandBuffer cmd)
         {
-            DestroyContextImmediate();
+#if ENABLE_NVIDIA_MODULE && (UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN)
+            if (_isContextAvailable)
+                DestroyContext(cmd, NvidiaGraphicsDevice.device);
+#endif
         }
 
         public bool Execute(CommandBuffer cmd, in DlssFrameInputs inputs, DlssSettings settings, bool resetHistory, out string error)
@@ -793,6 +807,7 @@ namespace LucentPath.Upscale.DLSS
             {
                 DestroyContext(cmd, device);
                 CreateContext(cmd, device, nextKey, settings);
+                resetHistory = true;
             }
 
             if (_isContextAvailable == false || _context == null)
@@ -874,7 +889,8 @@ namespace LucentPath.Upscale.DLSS
                 quality = DlssBackend.ToNvidiaQuality(settings.Quality)
             };
 
-            init.SetFlag(DLSSFeatureFlags.IsHDR, settings.IsHdrInput);
+            init.SetFlag(DLSSFeatureFlags.IsHDR, key.IsHdr);
+            init.SetFlag(DLSSFeatureFlags.AutoExposure, key.AutoExposure);
             init.SetFlag(DLSSFeatureFlags.DepthInverted, settings.IsDepthInverted);
             init.SetFlag(DLSSFeatureFlags.MVLowRes, key.IsMotionVectorsLowResolution);
             init.SetFlag(DLSSFeatureFlags.MVJittered, false);
@@ -940,6 +956,7 @@ namespace LucentPath.Upscale.DLSS
             public readonly int OutputHeight;
             public readonly DlssUpscaleMode Mode;
             public readonly bool IsHdr;
+            public readonly bool AutoExposure;
             public readonly bool IsDepthInverted;
             public readonly bool IsMotionVectorsLowResolution;
             public readonly int PresetHash;
@@ -951,6 +968,7 @@ namespace LucentPath.Upscale.DLSS
                 int outputHeight,
                 DlssUpscaleMode mode,
                 bool hdr,
+                bool autoExposure,
                 bool depthInverted,
                 bool motionVectorsLowResolution,
                 int presetHash)
@@ -961,6 +979,7 @@ namespace LucentPath.Upscale.DLSS
                 OutputHeight = outputHeight;
                 Mode = mode;
                 IsHdr = hdr;
+                AutoExposure = autoExposure;
                 IsDepthInverted = depthInverted;
                 IsMotionVectorsLowResolution = motionVectorsLowResolution;
                 PresetHash = presetHash;
@@ -975,9 +994,10 @@ namespace LucentPath.Upscale.DLSS
                     inputs.OutputHeight,
                     settings.Quality,
                     settings.IsHdrInput,
+                    settings.IsHdrInput && inputs.Exposure1x1 == null,
                     settings.IsDepthInverted,
                     inputs.IsMotionVectorsLowResolution,
-                    settings.GetRuntimeConfigurationHash());
+                    DlssBackend.GetPresetConfigurationHash(settings));
             }
 
             public bool Equals(ContextKey other)
@@ -988,6 +1008,7 @@ namespace LucentPath.Upscale.DLSS
                        OutputHeight == other.OutputHeight &&
                        Mode == other.Mode &&
                        IsHdr == other.IsHdr &&
+                       AutoExposure == other.AutoExposure &&
                        IsDepthInverted == other.IsDepthInverted &&
                        IsMotionVectorsLowResolution == other.IsMotionVectorsLowResolution &&
                        PresetHash == other.PresetHash;

@@ -320,8 +320,6 @@ namespace LucentPath.Rendering
         public static readonly int PreparedMotionVectorScaleProperty = Shader.PropertyToID("_MCPreparedMotionVectorScale");
         public static readonly int PreparedSkyDepthProperty = Shader.PropertyToID("_MCPreparedSkyDepth");
         public static readonly int PreparedMotionVectorSpaceProperty = Shader.PropertyToID("_MCPreparedMotionVectorSpace");
-        public static readonly int DlssTransmissionSignalProperty = Shader.PropertyToID("_MCDlssTransmissionSignal");
-        public static readonly int DlssTransparencyMaskProperty = Shader.PropertyToID("_MCDlssTransparencyMask");
         public static readonly int DlssBiasColorMaskProperty = Shader.PropertyToID("_MCDlssBiasColorMask");
         public static readonly int SkyDepthFallbackProperty = Shader.PropertyToID("_SkyDepthFallback");
         public static readonly int ExposureScaleProperty = Shader.PropertyToID("_ExposureScale");

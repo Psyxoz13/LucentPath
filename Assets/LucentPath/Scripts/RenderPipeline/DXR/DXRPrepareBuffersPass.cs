@@ -22,15 +22,10 @@ namespace LucentPath.Rendering
             var compute = pass.Compute;
             var kernel = pass.Kernel;
             BindDepthAndMotion(cmd, state, pass, gpuProjection, motionVectorSpace);
-            var transmissionDenoised = state.FrameSettings.TransmissionAtrousIterations == 1
-                ? state.TransmissionSignal.Signal : state.TransmissionSignal.DenoisedSignal;
-
             cmd.SetComputeTextureParam(compute, kernel, ReflectionGuide1Property, state.ReflectionSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide1Property, state.TransmissionSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, DirectLightingProperty, state.DirectLighting.nameID);
             cmd.SetComputeTextureParam(compute, kernel, IndirectLightingProperty, state.IndirectLighting.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, DlssTransmissionSignalProperty, transmissionDenoised.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, DlssTransparencyMaskProperty, state.DlssTransparencyMask.nameID);
             cmd.SetComputeTextureParam(compute, kernel, DlssBiasColorMaskProperty, state.DlssBiasColorMask.nameID);
             DXRKernelLibrary.DispatchCompute(cmd, _resources.PrepareBuffers, groupsX, groupsY);
         }

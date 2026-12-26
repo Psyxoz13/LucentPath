@@ -72,7 +72,6 @@ namespace LucentPath.Rendering
             bool dlssValid = allocateDlss == false ||
                 (IsRtHandleValid(state.PreparedDepth, width, height) &&
                 IsRtHandleValid(state.PreparedMotionVectors, width, height) &&
-                IsRtHandleValid(state.DlssTransparencyMask, width, height) &&
                 IsRtHandleValid(state.DlssBiasColorMask, width, height) &&
                 IsRtHandleValid(state.DlssOutput, outputWidth, outputHeight) &&
                 state.OutputWidth == outputWidth &&
@@ -366,7 +365,6 @@ namespace LucentPath.Rendering
                     autoGenerateMips = false
                 };
 
-                state.DlssTransparencyMask = CreateCameraTexture(dlssMaskDesc, $"DXR_DLSSTransparencyMask_{width}x{height}", FilterMode.Point);
                 state.DlssBiasColorMask = CreateCameraTexture(dlssMaskDesc, $"DXR_DLSSBiasColorMask_{width}x{height}", FilterMode.Point);
                 state.DlssOutput = CreateCameraTexture(dlssOutputDesc, $"DXR_DLSSOutput_{outputWidth}x{outputHeight}", FilterMode.Point);
             }
@@ -412,7 +410,6 @@ namespace LucentPath.Rendering
             state.LastViewMatrix = Matrix4x4.identity;
             state.LastCameraWorldPos = Vector3.zero;
             state.LastOrthographic = 0;
-            state.IsLastDlssActive = allocateDlss;
             state.LastDlssQuality = _context.Asset.DlssSettings != null ? (int)_context.Asset.DlssSettings.Quality : 0;
             state.LastDlssSettingsHash = _context.Asset.DlssSettings != null ? _context.Asset.DlssSettings.GetRuntimeConfigurationHash() : 0;
             state.IsLastPresentationUsedDlss = false;
@@ -608,7 +605,6 @@ namespace LucentPath.Rendering
                 ReleaseRtHandle(ref state.PreparedDepth);
                 ReleaseRtHandle(ref state.PreparedMotionVectors);
             }
-            ReleaseRtHandle(ref state.DlssTransparencyMask);
             ReleaseRtHandle(ref state.DlssBiasColorMask);
             ReleaseRtHandle(ref state.DlssHistory);
             state.DlssStationarySamples = 0;

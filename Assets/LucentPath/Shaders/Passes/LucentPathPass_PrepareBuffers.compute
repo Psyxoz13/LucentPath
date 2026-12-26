@@ -54,8 +54,6 @@ Texture2D<float4> _FrameEmissionSum;
 Texture2D<float4> _PrimaryDiffuseAlbedo;
 Texture2D<float4> _PrimarySpecularF0;
 Texture2D<float4> _PrimaryTransmissionTint;
-Texture2D<float4> _MCDlssTransmissionSignal;
-RWTexture2D<float> _MCDlssTransparencyMask;
 RWTexture2D<float> _MCDlssBiasColorMask;
 RWTexture2D<float> _MCPreparedDepth;
 RWTexture2D<float2> _MCPreparedMotionVectors;
@@ -97,14 +95,13 @@ float ComputeDlssLuminance(float3 color)
     return dot(max(color, 0.0), float3(0.2126, 0.7152, 0.0722));
 }
 
-void BuildDlssInputs(int2 pixel, float4 primaryGuide, out float2 motion, out float transparencyMask, out float biasColorMask)
+void BuildDlssInputs(int2 pixel, float4 primaryGuide, out float2 motion, out float biasColorMask)
 {
     int3 coord = int3(pixel, 0);
     float4 transmissionGuide = _TransmissionGuide1.Load(coord);
     float surfaceWeight = ComputeDlssLuminance(_MCDirectLighting.Load(coord).rgb);
     float secondaryWeight = ComputeDlssLuminance(_MCIndirectLighting.Load(coord).rgb);
     float totalWeight = max(surfaceWeight + secondaryWeight, 1e-5);
-    transparencyMask = saturate(_MCDlssTransmissionSignal.Load(coord).a);
     bool transmitted = primaryGuide.z >= 0.0 && transmissionGuide.z >= 0.0 &&
         transmissionGuide.z != primaryGuide.z && any(transmissionGuide.xy != 0.0);
     motion = transmitted ? transmissionGuide.xy : primaryGuide.xy;
@@ -141,10 +138,9 @@ void CSPrepareBuffers(uint3 id : SV_DispatchThreadID)
     float4 primaryGuide0 = _Guide0.Load(int3(pixel, 0));
     float4 primaryGuide1 = _Guide1.Load(int3(pixel, 0));
 
-    float transparencyMask;
     float biasColorMask;
     float2 motion;
-    BuildDlssInputs(pixel, primaryGuide1, motion, transparencyMask, biasColorMask);
+    BuildDlssInputs(pixel, primaryGuide1, motion, biasColorMask);
     _MCPreparedDepth[pixel] = ViewDepthToDeviceDepth(primaryGuide0.w);
 
     float2 preparedMotion = ConvertMotion(-motion);
@@ -152,7 +148,6 @@ void CSPrepareBuffers(uint3 id : SV_DispatchThreadID)
         preparedMotion = 0.0;
 
     _MCPreparedMotionVectors[pixel] = preparedMotion;
-    _MCDlssTransparencyMask[pixel] = transparencyMask;
     _MCDlssBiasColorMask[pixel] = biasColorMask;
 }
 

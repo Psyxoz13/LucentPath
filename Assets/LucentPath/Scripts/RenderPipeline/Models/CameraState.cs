@@ -80,7 +80,6 @@ namespace LucentPath.Rendering
         public int DlssStationarySamples;
         public bool HasDlssHistory;
         public int DlssSceneSignature;
-        public RTHandle DlssTransparencyMask;
         public RTHandle DlssBiasColorMask;
 
         public ComputeBuffer PathStateBuffer;
@@ -115,7 +114,6 @@ namespace LucentPath.Rendering
         public int Height;
         public int OutputWidth;
         public int OutputHeight;
-        public bool IsLastDlssActive;
         public bool IsLastRayReconstructionActive;
         public int LastDlssQuality;
         public int LastDlssSettingsHash;
