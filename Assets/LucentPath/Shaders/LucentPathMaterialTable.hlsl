@@ -37,14 +37,41 @@ struct GpuMaterialRow
 
 StructuredBuffer<GpuMaterialRow> _LucentMaterialTable;
 int _LucentMaterialTableCount;
-float4 _LucentAtlasLogSizes;
-
+float4 _LucentBaseAtlasLogSizes;
 Texture2DArray<float4> _LucentBaseAtlas;
-SamplerState sampler_LucentBaseAtlas;
+Texture2DArray<float4> _LucentBaseAtlasMedium;
+Texture2DArray<float4> _LucentBaseAtlasLarge;
+Texture2DArray<float4> _LucentBaseAtlasMax;
+float4 _LucentMaterialMapAtlasLogSizes;
 Texture2DArray<float4> _LucentMaterialMapAtlas;
-SamplerState sampler_LucentMaterialMapAtlas;
+Texture2DArray<float4> _LucentMaterialMapAtlasMedium;
+Texture2DArray<float4> _LucentMaterialMapAtlasLarge;
+Texture2DArray<float4> _LucentMaterialMapAtlasMax;
+float4 _LucentEmissionAtlasLogSizes;
 Texture2DArray<float4> _LucentEmissionAtlas;
-SamplerState sampler_LucentEmissionAtlas;
+Texture2DArray<float4> _LucentEmissionAtlasMedium;
+Texture2DArray<float4> _LucentEmissionAtlasLarge;
+Texture2DArray<float4> _LucentEmissionAtlasMax;
+
+SamplerState sampler_LucentBaseAtlas;
+
+float4 SampleLucentAtlas(Texture2DArray<float4> smallAtlas, Texture2DArray<float4> mediumAtlas,
+    Texture2DArray<float4> largeAtlas, Texture2DArray<float4> maxAtlas, float4 logSizes,
+    uint layer, float2 uv, float logWidth)
+{
+    uint address = layer - 1u;
+    uint bucket = address & 3u;
+    float3 coord = float3(uv, (float)(address >> 2u));
+    float mip = max(logWidth + logSizes[bucket], 0.0);
+    [branch]
+    switch (bucket)
+    {
+        case 0u: return smallAtlas.SampleLevel(sampler_LucentBaseAtlas, coord, mip);
+        case 1u: return mediumAtlas.SampleLevel(sampler_LucentBaseAtlas, coord, mip);
+        case 2u: return largeAtlas.SampleLevel(sampler_LucentBaseAtlas, coord, mip);
+        default: return maxAtlas.SampleLevel(sampler_LucentBaseAtlas, coord, mip);
+    }
+}
 
 GpuMaterialRow LoadLucentMaterialRow(uint materialIndex)
 {
@@ -107,7 +134,8 @@ LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialMo
     float4 baseSample = 1.0;
     [branch]
     if (row.layersFlags.x != 0u)
-        baseSample = _LucentBaseAtlas.SampleLevel(sampler_LucentBaseAtlas, float3(uvBase, (float)row.layersFlags.x), max(baseLod + _LucentAtlasLogSizes.x, 0.0));
+        baseSample = SampleLucentAtlas(_LucentBaseAtlas, _LucentBaseAtlasMedium, _LucentBaseAtlasLarge,
+            _LucentBaseAtlasMax, _LucentBaseAtlasLogSizes, row.layersFlags.x, uvBase, baseLod);
     [branch]
     if ((row.layersFlags.w & LUCENT_MATERIAL_ROW_FLAG_ENVIRONMENT) != 0u)
     {
@@ -134,11 +162,13 @@ LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialMo
     float4 materialSample = 1.0;
     [branch]
     if (row.layersFlags.y != 0u)
-        materialSample = _LucentMaterialMapAtlas.SampleLevel(sampler_LucentMaterialMapAtlas, float3(uvBase, (float)row.layersFlags.y), max(baseLod + _LucentAtlasLogSizes.y, 0.0));
+        materialSample = SampleLucentAtlas(_LucentMaterialMapAtlas, _LucentMaterialMapAtlasMedium, _LucentMaterialMapAtlasLarge,
+            _LucentMaterialMapAtlasMax, _LucentMaterialMapAtlasLogSizes, row.layersFlags.y, uvBase, baseLod);
     float3 emissionSample = 1.0;
     [branch]
     if (row.layersFlags.z != 0u)
-        emissionSample = _LucentEmissionAtlas.SampleLevel(sampler_LucentEmissionAtlas, float3(uvEmission, (float)row.layersFlags.z), max(emissionLod + _LucentAtlasLogSizes.z, 0.0)).rgb;
+        emissionSample = SampleLucentAtlas(_LucentEmissionAtlas, _LucentEmissionAtlasMedium, _LucentEmissionAtlasLarge,
+            _LucentEmissionAtlasMax, _LucentEmissionAtlasLogSizes, row.layersFlags.z, uvEmission, emissionLod).rgb;
 
     uint rowFlags = row.layersFlags.w;
     bool openPbr = (rowFlags & LUCENT_MATERIAL_ROW_FLAG_OPENPBR) != 0u;
@@ -190,7 +220,8 @@ LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialMo
     }
     [branch]
     if (row.modelReserved.w != 0u)
-        subsurfaceColor *= _LucentBaseAtlas.SampleLevel(sampler_LucentBaseAtlas, float3(uvBase, (float)row.modelReserved.w), max(baseLod + _LucentAtlasLogSizes.x, 0.0)).rgb;
+        subsurfaceColor *= SampleLucentAtlas(_LucentBaseAtlas, _LucentBaseAtlasMedium, _LucentBaseAtlasLarge,
+            _LucentBaseAtlasMax, _LucentBaseAtlasLogSizes, row.modelReserved.w, uvBase, baseLod).rgb;
     m.subsurfaceColor = saturate(subsurfaceColor);
     m.subsurfaceWeight = saturate(row.subsurfaceColorWeight.w);
     m.subsurfaceRadius = SubsurfaceRadiusMmToSceneUnits(row.subsurfaceRadiusScale.rgb, row.subsurfaceRadiusScale.w);
