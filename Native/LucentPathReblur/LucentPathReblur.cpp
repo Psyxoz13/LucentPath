@@ -50,6 +50,8 @@ namespace
         uint32_t width;
         uint32_t height;
         uint32_t reset;
+        float jitter[2];
+        float previousJitter[2];
     };
 
     struct Request
@@ -104,6 +106,8 @@ namespace
             return false;
 
         nrd::ReblurSettings settings{};
+        settings.minMaterialForDiffuse = 0.0f;
+        settings.minMaterialForSpecular = 0.0f;
         settings.hitDistanceReconstructionMode = nrd::HitDistanceReconstructionMode::AREA_5X5;
         return context.integration.SetDenoiserSettings(DenoiserId, &settings) == nrd::Result::SUCCESS;
     }
@@ -138,6 +142,8 @@ namespace
         std::memcpy(settings.viewToClipMatrixPrev, frame.previousProjection, sizeof(frame.previousProjection));
         std::memcpy(settings.worldToViewMatrix, frame.view, sizeof(frame.view));
         std::memcpy(settings.worldToViewMatrixPrev, frame.previousView, sizeof(frame.previousView));
+        std::memcpy(settings.cameraJitter, frame.jitter, sizeof(frame.jitter));
+        std::memcpy(settings.cameraJitterPrev, frame.previousJitter, sizeof(frame.previousJitter));
         settings.motionVectorScale[0] = settings.motionVectorScale[1] = settings.motionVectorScale[2] = 1.0f;
         settings.resourceSize[0] = settings.resourceSizePrev[0] = settings.rectSize[0] = settings.rectSizePrev[0] =
             static_cast<uint16_t>(frame.width);
@@ -224,7 +230,7 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload()
     OnDeviceEvent(kUnityGfxDeviceEventShutdown);
 }
 
-extern "C" __declspec(dllexport) UnityRenderingEventAndData GetReblurEvent()
+extern "C" __declspec(dllexport) UnityRenderingEventAndData GetReblurEventV2()
 {
     return available.load() ? OnRenderEvent : nullptr;
 }
@@ -239,7 +245,7 @@ extern "C" __declspec(dllexport) int GetReblurStatus(void* handle)
     return (*static_cast<std::shared_ptr<Context>*>(handle))->status.load();
 }
 
-extern "C" __declspec(dllexport) void* CreateReblurRequest(void* handle, const Frame* frame)
+extern "C" __declspec(dllexport) void* CreateReblurRequestV2(void* handle, const Frame* frame)
 {
     return new Request{*static_cast<std::shared_ptr<Context>*>(handle), *frame};
 }

@@ -42,6 +42,10 @@ namespace LucentPath.Rendering
                 "Build Surface Fast History",
                 "CSBuildSurfaceFastHistory");
 
+            _pipelineResources.AccumulateTransmission = FindKernel(
+                _pipelineResources.Asset.AccumulateFrameCompute,
+                "Accumulate Transmission",
+                "CSAccumulateTransmission");
             _pipelineResources.AccumulateFrameSpecular = FindKernel(
                 _pipelineResources.Asset.AccumulateFrameCompute,
                 "Accumulate Frame Specular",
@@ -683,6 +687,14 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide0Property, state.TransmissionSignal.Guide0.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide1Property, state.TransmissionSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide2Property, state.TransmissionSignal.Guide2.nameID);
+        }
+
+        public void DispatchTransmission(CommandBuffer cmd, CameraState state, int groupsX, int groupsY)
+        {
+            var kernel = _pipelineResources.AccumulateTransmission;
+            cmd.SetComputeIntParam(kernel.Compute, PointLightConfigurationChangedProperty, state.PointLightConfigurationChanged ? 1 : 0);
+            BindAccumulationTextures(cmd, state, kernel.Compute, kernel.Kernel);
+            DispatchCompute(cmd, kernel, groupsX, groupsY);
         }
 
         public void BindTemporalAccumulationResources(CommandBuffer cmd, CameraState state)

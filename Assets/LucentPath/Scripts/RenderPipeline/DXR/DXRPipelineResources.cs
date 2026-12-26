@@ -12,6 +12,7 @@ namespace LucentPath.Rendering
         public ComputeKernel ResolveSecondaryGuides;
         public ComputeKernel AccumulateFrame;
         public ComputeKernel AccumulateFrameSpecular;
+        public ComputeKernel AccumulateTransmission;
         public ComputeKernel BuildSurfaceFastHistory;
         public ComputeKernel CheckerboardResolve;
         public ComputeKernel PrepareBuffers;

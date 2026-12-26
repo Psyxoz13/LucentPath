@@ -9,7 +9,7 @@ namespace LucentPath.Rendering
 {
     internal sealed class ReblurFrameResources : IDisposable
     {
-        private const string Plugin = "LucentPathReblur";
+        private const string Plugin = "LucentPathReblurV2";
         private const int EvaluateEvent = 0x4E52;
         private static readonly CustomSampler _marker = CustomSampler.Create("LucentPath.DXR.Reblur", true);
         private static readonly int _firstHitProperty = Shader.PropertyToID("_ReblurFirstHitDistance");
@@ -28,8 +28,6 @@ namespace LucentPath.Rendering
         private bool _reportedFailure;
 
         public readonly RTHandle FirstHitDistance;
-        public readonly RTHandle Diffuse;
-        public readonly RTHandle Specular;
 
         public static bool IsAvailable()
         {
@@ -40,16 +38,18 @@ namespace LucentPath.Rendering
             try
             {
                 if (_renderEvent == IntPtr.Zero)
-                    _renderEvent = GetReblurEvent();
+                    _renderEvent = GetReblurEventV2();
                 return _renderEvent != IntPtr.Zero;
             }
             catch (DllNotFoundException)
             {
+                Debug.LogWarning("LucentPath REBLUR V2 plugin is missing or incompatible. Using Native Full Rate.");
                 _pluginMissing = true;
                 return false;
             }
             catch (EntryPointNotFoundException)
             {
+                Debug.LogWarning("LucentPath REBLUR V2 plugin is missing or incompatible. Using Native Full Rate.");
                 _pluginMissing = true;
                 return false;
             }
@@ -66,8 +66,6 @@ namespace LucentPath.Rendering
             _diffuseOutput = Allocate(width, height, signal, "REBLUR Diffuse Output");
             _specularOutput = Allocate(width, height, signal, "REBLUR Specular Output");
             FirstHitDistance = Allocate(width, height, GraphicsFormat.R16G16_SFloat, "REBLUR First Hit Distance");
-            Diffuse = Allocate(width, height, signal, "REBLUR Resolved Diffuse");
-            Specular = Allocate(width, height, signal, "REBLUR Resolved Specular");
             _context = CreateReblurContext();
             _frame = new Frame
             {
@@ -97,11 +95,12 @@ namespace LucentPath.Rendering
         }
 
         public void Prepare(CommandBuffer cmd, CameraState state, ComputeKernel prepare, Matrix4x4 projection,
-            Matrix4x4 view, bool reset, int groupsX, int groupsY)
+            Matrix4x4 view, Vector2 jitter, bool reset, int groupsX, int groupsY)
         {
             var compute = prepare.Compute;
             var kernel = prepare.Kernel;
             cmd.BeginSample(_marker);
+            BindMaterial(cmd, state, compute, kernel);
             cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.Guide0Property, state.SurfaceSignal.Guide0.nameID);
             cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.Guide1Property, state.SurfaceSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.Guide2Property, state.SurfaceSignal.Guide2.nameID);
@@ -123,26 +122,43 @@ namespace LucentPath.Rendering
                 cmd.CopyTexture(_specularInput.nameID, _specularOutput.nameID);
             }
 
-            _frame.Projection = projection;
-            _frame.PreviousProjection = reset ? projection : state.LastNonJitteredGpuProjection;
-            _frame.View = view;
-            _frame.PreviousView = reset ? view : state.LastViewMatrix;
+            var flip = Matrix4x4.Scale(new Vector3(1f, -1f, 1f));
+            _frame.Projection = flip * projection * flip;
+            _frame.PreviousProjection = reset ? _frame.Projection : flip * state.LastNonJitteredGpuProjection * flip;
+            _frame.View = flip * view;
+            _frame.PreviousView = reset ? _frame.View : flip * state.LastViewMatrix;
+            _frame.PreviousJitter = reset ? jitter : _frame.Jitter;
+            _frame.Jitter = jitter;
             _frame.Reset = reset ? 1u : 0u;
-            cmd.IssuePluginEventAndData(_renderEvent, EvaluateEvent, CreateReblurRequest(_context, in _frame));
+            cmd.IssuePluginEventAndData(_renderEvent, EvaluateEvent, CreateReblurRequestV2(_context, in _frame));
             cmd.EndSample(_marker);
         }
 
-        public void Resolve(CommandBuffer cmd, ComputeKernel resolve, RTHandle nativeDiffuse, RTHandle nativeSpecular, int groupsX, int groupsY)
+        private static void BindMaterial(CommandBuffer cmd, CameraState state, ComputeShader compute, int kernel)
+        {
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.PrimaryDiffuseAlbedoProperty, state.PrimaryDiffuseAlbedo.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.PrimarySpecularF0Property, state.PrimarySpecularF0.nameID);
+        }
+
+        public void Resolve(CommandBuffer cmd, CameraState state, ComputeKernel resolve, RTHandle transmission, int groupsX, int groupsY)
         {
             var compute = resolve.Compute;
             var kernel = resolve.Kernel;
+            BindMaterial(cmd, state, compute, kernel);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.Guide0Property, state.SurfaceSignal.Guide0.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.PrimaryRoughnessProperty, state.PrimaryRoughness.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.FrameSurfaceSignalSumProperty, state.FrameSurfaceSignalSum.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.FrameReflectionSignalSumProperty, state.FrameReflectionSignalSum.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.FrameEmissionSumProperty, state.FrameEmissionSum.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.PrimaryTransmissionTintProperty, state.PrimaryTransmissionTint.nameID);
             cmd.SetComputeTextureParam(compute, kernel, "_ReblurDepthInput", _depth.nameID);
             cmd.SetComputeTextureParam(compute, kernel, "_ReblurDiffuseOutput", _diffuseOutput.nameID);
             cmd.SetComputeTextureParam(compute, kernel, "_ReblurSpecularOutput", _specularOutput.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, "_ReblurNativeDiffuse", nativeDiffuse.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, "_ReblurNativeSpecular", nativeSpecular.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, "_ReblurResolvedDiffuse", Diffuse.nameID);
-            cmd.SetComputeTextureParam(compute, kernel, "_ReblurResolvedSpecular", Specular.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, "_ReblurTransmission", transmission.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.DirectLightingUavProperty, state.DirectLighting.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.IndirectLightingUavProperty, state.IndirectLighting.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.HitMaskUavProperty, state.HitMask.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PipelineShaderProperties.CompositeOutputProperty, state.Result.nameID);
             DXRKernelLibrary.DispatchCompute(cmd, resolve, groupsX, groupsY);
         }
 
@@ -163,8 +179,6 @@ namespace LucentPath.Rendering
             _diffuseOutput.Release();
             _specularOutput.Release();
             FirstHitDistance.Release();
-            Diffuse.Release();
-            Specular.Release();
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -173,10 +187,11 @@ namespace LucentPath.Rendering
             public IntPtr Motion, Depth, Normal, DiffuseInput, SpecularInput, DiffuseOutput, SpecularOutput;
             public Matrix4x4 Projection, PreviousProjection, View, PreviousView;
             public uint Width, Height, Reset;
+            public Vector2 Jitter, PreviousJitter;
         }
 
         [DllImport(Plugin, CallingConvention = CallingConvention.Cdecl)]
-        private static extern IntPtr GetReblurEvent();
+        private static extern IntPtr GetReblurEventV2();
 
         [DllImport(Plugin, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr CreateReblurContext();
@@ -185,7 +200,7 @@ namespace LucentPath.Rendering
         private static extern int GetReblurStatus(IntPtr context);
 
         [DllImport(Plugin, CallingConvention = CallingConvention.Cdecl)]
-        private static extern IntPtr CreateReblurRequest(IntPtr context, in Frame frame);
+        private static extern IntPtr CreateReblurRequestV2(IntPtr context, in Frame frame);
 
         [DllImport(Plugin, CallingConvention = CallingConvention.Cdecl)]
         private static extern void ReleaseReblurContext(IntPtr context);

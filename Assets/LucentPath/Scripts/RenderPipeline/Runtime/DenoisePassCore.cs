@@ -39,55 +39,60 @@ namespace LucentPath.Rendering
             var reflectionIterations = state.FrameSettings.ReflectionAtrousIterations;
             var transmissionIterations = state.FrameSettings.TransmissionAtrousIterations;
 
-            cmd.BeginSample(_surfaceDenoiseMarker);
+            RTHandle surfaceDenoised = null;
+            RTHandle reflectionDenoised = null;
+            if (reblur == null)
+            {
+                cmd.BeginSample(_surfaceDenoiseMarker);
 
-            var surfaceDenoised = reblur != null ? state.SurfaceSignal.Signal : DispatchSignal(
-                cmd,
-                state,
-                asset,
-                historyFix,
-                atrousFilter,
-                groupsX,
-                groupsY,
-                surfaceIterations,
-                state.SurfaceSignal.Signal,
-                state.SurfaceSignal.HistoryFixedSignal,
-                state.SurfaceSignal.DenoisedSignal,
-                state.SurfaceSignal.Guide0,
-                state.SurfaceSignal.Guide1,
-                state.SurfaceSignal.Guide2,
-                state.SurfaceSignal.Moments,
-                state.SurfaceSignal.HistoryRepairSignal,
-                state.PrimaryHitDistance,
-                state.SurfaceSignal.Signal,
-                0);
+                surfaceDenoised = DispatchSignal(
+                    cmd,
+                    state,
+                    asset,
+                    historyFix,
+                    atrousFilter,
+                    groupsX,
+                    groupsY,
+                    surfaceIterations,
+                    state.SurfaceSignal.Signal,
+                    state.SurfaceSignal.HistoryFixedSignal,
+                    state.SurfaceSignal.DenoisedSignal,
+                    state.SurfaceSignal.Guide0,
+                    state.SurfaceSignal.Guide1,
+                    state.SurfaceSignal.Guide2,
+                    state.SurfaceSignal.Moments,
+                    state.SurfaceSignal.HistoryRepairSignal,
+                    state.PrimaryHitDistance,
+                    state.SurfaceSignal.Signal,
+                    0);
 
-            cmd.EndSample(_surfaceDenoiseMarker);
+                cmd.EndSample(_surfaceDenoiseMarker);
 
-            cmd.BeginSample(_reflectionDenoiseMarker);
+                cmd.BeginSample(_reflectionDenoiseMarker);
 
-            var reflectionDenoised = DispatchSignal(
-                cmd,
-                state,
-                asset,
-                historyFix,
-                atrousFilter,
-                groupsX,
-                groupsY,
-                reflectionIterations,
-                state.ReflectionSignal.Signal,
-                state.ReflectionSignal.HistoryFixedSignal,
-                state.ReflectionSignal.DenoisedSignal,
-                state.ReflectionSignal.Guide0,
-                state.ReflectionSignal.Guide1,
-                state.ReflectionSignal.Guide2,
-                state.ReflectionSignal.Moments,
-                state.ReflectionSignal.HistoryRepairSignal,
-                state.ReflectionHitDistance,
-                state.ReflectionSignal.Signal,
-                1);
+                reflectionDenoised = DispatchSignal(
+                    cmd,
+                    state,
+                    asset,
+                    historyFix,
+                    atrousFilter,
+                    groupsX,
+                    groupsY,
+                    reflectionIterations,
+                    state.ReflectionSignal.Signal,
+                    state.ReflectionSignal.HistoryFixedSignal,
+                    state.ReflectionSignal.DenoisedSignal,
+                    state.ReflectionSignal.Guide0,
+                    state.ReflectionSignal.Guide1,
+                    state.ReflectionSignal.Guide2,
+                    state.ReflectionSignal.Moments,
+                    state.ReflectionSignal.HistoryRepairSignal,
+                    state.ReflectionHitDistance,
+                    state.ReflectionSignal.Signal,
+                    1);
 
-            cmd.EndSample(_reflectionDenoiseMarker);
+                cmd.EndSample(_reflectionDenoiseMarker);
+            }
 
             cmd.BeginSample(_transmissionDenoiseMarker);
 
@@ -116,9 +121,10 @@ namespace LucentPath.Rendering
 
             if (reblur != null)
             {
-                reblur.Resolve(cmd, resolveReblur, surfaceDenoised, reflectionDenoised, groupsX, groupsY);
-                surfaceDenoised = reblur.Diffuse;
-                reflectionDenoised = reblur.Specular;
+                cmd.BeginSample(_compositeMarker);
+                reblur.Resolve(cmd, state, resolveReblur, transmissionDenoised, groupsX, groupsY);
+                cmd.EndSample(_compositeMarker);
+                return;
             }
 
             cmd.BeginSample(_compositeMarker);

@@ -192,11 +192,13 @@ namespace LucentPath.Rendering
             state.ReblurFirstHitDistance ??= ReblurFrameResources.Allocate(1, 1,
                 UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16_SFloat, "REBLUR Inactive Hit Distance");
             bool useReblur = denoiserMode == NativeDenoiserMode.Reblur && !debugView && settings.SamplesPerPixel == 1 &&
-                _resources.PrepareReblur.Compute != null && _resources.ResolveReblur.Compute != null && ReblurFrameResources.IsAvailable();
+                _resources.AccumulateTransmission.Compute != null && _resources.PrepareReblur.Compute != null && _resources.ResolveReblur.Compute != null && ReblurFrameResources.IsAvailable();
             if (useReblur)
             {
                 state.Reblur ??= new ReblurFrameResources(state.Width, state.Height);
                 useReblur = state.Reblur.CanDispatch();
+                if (useReblur)
+                    state.IndirectClampHistoryScale = 0f;
             }
             else if (state.Reblur != null)
             {
@@ -217,7 +219,7 @@ namespace LucentPath.Rendering
             var nonJitteredViewProj = nonJitteredGpuProj * view;
             bool useDlssJitter = dlssPlan.IsIntegration && dlssSettings.IsDlssJitterEnabled;
             bool useNativeTaaJitter = !dlssPlan.IsIntegration && !debugView &&
-                denoiserMode != NativeDenoiserMode.Reblur && settings.SamplesPerPixel == 1 &&
+                settings.SamplesPerPixel == 1 &&
                 canRunTaa && taaSettings.IsProjectionJitterEnabled;
             var lensState = CameraLensState.Resolve(camera);
             _cameraResources.EnsureStableTaaGuides(state, useNativeTaaJitter, useNativeTaaJitter && lensState.ApertureRadius == 0f);
@@ -445,7 +447,7 @@ namespace LucentPath.Rendering
                 camera.transform.position,
                 _resources.FrameIndex,
                 state.IsValid,
-                dlssPlan.IsIntegration || useNativeTaaJitter,
+                dlssPlan.IsIntegration || useNativeTaaJitter || useReblur,
                 invNonJitteredViewProj,
                 !useRayReconstruction,
                 usePresampledEnvironment,
@@ -488,8 +490,13 @@ namespace LucentPath.Rendering
                 if (useRayReconstruction)
                     _pathTracingRayGen.DispatchSecondaryGuides(cmd, state);
                 if (useReblur)
-                    state.Reblur.Prepare(cmd, state, _resources.PrepareReblur, nonJitteredGpuProj, view, resetHistory, groupsX, groupsY);
-                _pathTracingRayGen.DispatchAccumulation(cmd, state, groupsX, groupsY, useRayReconstruction);
+                {
+                    state.Reblur.Prepare(cmd, state, _resources.PrepareReblur, nonJitteredGpuProj, view,
+                        -jitterPixels, resetHistory, groupsX, groupsY);
+                    _kernels.DispatchTransmission(cmd, state, groupsX, groupsY);
+                }
+                else
+                    _pathTracingRayGen.DispatchAccumulation(cmd, state, groupsX, groupsY, useRayReconstruction);
                 _denoise.Dispatch(cmd, state, groupsX, groupsY, useReblur ? state.Reblur : null);
             }
 
@@ -510,7 +517,7 @@ namespace LucentPath.Rendering
 
                 if (state.PreparedDepth != null && state.PreparedMotionVectors != null)
                 {
-                    var dlssColorInput = _kernels.TryDispatchAntiFirefly(
+                    var dlssColorInput = !useReblur && _kernels.TryDispatchAntiFirefly(
                         cmd,
                         state,
                         state.Result,

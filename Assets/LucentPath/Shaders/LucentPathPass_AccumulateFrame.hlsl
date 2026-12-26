@@ -1695,7 +1695,7 @@ bool IsTransmissionNeighborhoodEmpty(int2 pixel)
     return nonzero == 0u;
 }
 
-void AccumulateSecondaryCompacted(uint2 pixel)
+void AccumulateSecondaryCompacted(uint2 pixel, bool transmissionOnly)
 {
     int2 pixelInt = int2(pixel);
     float invSampleCount = rcp(max((float)_SamplesPerPixel, 1.0));
@@ -1722,20 +1722,22 @@ void AccumulateSecondaryCompacted(uint2 pixel)
     int2 reflectionPrevPixel = pixelInt;
     int2 transmissionPrevPixel = pixelInt;
 
-    bool reflectionHistoryAccepted = ResolveSignalHistory(
-        SIGNAL_GUIDE_REFLECTION,
-        PATH_SIGNAL_REFLECTION,
-        pixel,
-        currentReflectionGuide0,
-        currentReflectionGuide1,
-        currentReflectionGuide2,
-        currentReflection,
-        accumulatedReflection,
-        reflectionMoments,
-        reflectionHistoryConfidence,
-        reflectionHistoryAlpha,
-        reflectionPrevPixel,
-        CheckerboardShadePixel(pixel));
+    bool reflectionHistoryAccepted = false;
+    if (!transmissionOnly)
+        reflectionHistoryAccepted = ResolveSignalHistory(
+            SIGNAL_GUIDE_REFLECTION,
+            PATH_SIGNAL_REFLECTION,
+            pixel,
+            currentReflectionGuide0,
+            currentReflectionGuide1,
+            currentReflectionGuide2,
+            currentReflection,
+            accumulatedReflection,
+            reflectionMoments,
+            reflectionHistoryConfidence,
+            reflectionHistoryAlpha,
+            reflectionPrevPixel,
+            CheckerboardShadePixel(pixel));
 
     bool transmissionHistoryAccepted = ResolveSignalHistory(
         SIGNAL_GUIDE_TRANSMISSION,
@@ -1752,7 +1754,7 @@ void AccumulateSecondaryCompacted(uint2 pixel)
         transmissionPrevPixel,
         true);
 
-    int reflectionVarianceRadius = GetSpatialVarianceRadius(reflectionMoments);
+    int reflectionVarianceRadius = transmissionOnly ? 0 : GetSpatialVarianceRadius(reflectionMoments);
 
     int transmissionVarianceRadius = GetSpatialVarianceRadius(transmissionMoments);
 
@@ -1808,15 +1810,37 @@ void AccumulateSecondaryCompacted(uint2 pixel)
         transmissionMoments.w,
         ComputeRecoveryBoost(0.0, transmissionHistoryConfidence));
 
-    StoreSignalMoments(PATH_SIGNAL_REFLECTION, pixel, reflectionMoments);
     StoreSignalMoments(PATH_SIGNAL_TRANSMISSION, pixel, transmissionMoments);
     float secondaryShadowAlpha = max(rcp(max((float)_MaxHistoryLength, 1.0)), 0.1);
-    _ReflectionShadowHitMask[pixel] = BlendShadowVisibility(_FrameShadowSum.Load(int3(pixel, 0)).g, reflectionHistoryAccepted ? _PrevReflectionShadowHitMask.Load(int3(reflectionPrevPixel, 0)) : 0.0, reflectionHistoryAccepted, secondaryShadowAlpha);
+    if (!transmissionOnly)
+    {
+        StoreSignalMoments(PATH_SIGNAL_REFLECTION, pixel, reflectionMoments);
+        _ReflectionShadowHitMask[pixel] = BlendShadowVisibility(_FrameShadowSum.Load(int3(pixel, 0)).g, reflectionHistoryAccepted ? _PrevReflectionShadowHitMask.Load(int3(reflectionPrevPixel, 0)) : 0.0, reflectionHistoryAccepted, secondaryShadowAlpha);
+        _ReflectionSignal[pixel] = accumulatedReflection;
+        _ReflectionYoungHistorySignal[pixel] = BuildHistoryRepairSignal(0.0, reflectionHistoryConfidence, reflectionMoments.w);
+    }
     _TransmissionShadowHitMask[pixel] = BlendShadowVisibility(_FrameShadowSum.Load(int3(pixel, 0)).b, transmissionHistoryAccepted ? _PrevTransmissionShadowHitMask.Load(int3(transmissionPrevPixel, 0)) : 0.0, transmissionHistoryAccepted, secondaryShadowAlpha);
-    _ReflectionSignal[pixel] = accumulatedReflection;
     _TransmissionSignal[pixel] = accumulatedTransmission;
-    _ReflectionYoungHistorySignal[pixel] = BuildHistoryRepairSignal(0.0, reflectionHistoryConfidence, reflectionMoments.w);
     _TransmissionYoungHistorySignal[pixel] = BuildHistoryRepairSignal(0.0, transmissionHistoryConfidence, transmissionMoments.w);
+}
+
+[numthreads(8, 8, 1)]
+void CSAccumulateTransmission(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= uint2(_Width, _Height)))
+        return;
+
+    uint2 pixel = id.xy;
+    float4 signal = _FrameTransmissionSignalSum.Load(int3(pixel, 0));
+    if (_TransmissionGuide1.Load(int3(pixel, 0)).z < 0.0 && all(signal.rgb == 0.0))
+    {
+        _TransmissionSignal[pixel] = signal;
+        _TransmissionMoments[pixel] = 0.0;
+        _TransmissionYoungHistorySignal[pixel] = 0.0;
+        _TransmissionShadowHitMask[pixel] = 0.0;
+        return;
+    }
+    AccumulateSecondaryCompacted(pixel, true);
 }
 #endif
 
@@ -1998,7 +2022,7 @@ void CSAccumulateSecondary(uint3 id : SV_DispatchThreadID)
 
     uint pixelIndex = _ActiveSecondaryIndices[id.x];
     uint2 pixel = uint2(pixelIndex % (uint)_Width, pixelIndex / (uint)_Width);
-    AccumulateSecondaryCompacted(pixel);
+    AccumulateSecondaryCompacted(pixel, false);
 }
 #endif
 

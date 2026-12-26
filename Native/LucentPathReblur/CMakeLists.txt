@@ -7,6 +7,7 @@ set(NRI_ROOT "${NRD_ROOT}/build/_deps/nri-src" CACHE PATH "NRI source used to bu
 set(NRD_LIBRARY_DIR "${NRD_ROOT}/_Bin/Release" CACHE PATH "Directory containing the static NRD and NRI libraries")
 
 add_library(LucentPathReblur SHARED LucentPathReblur.cpp)
+set_target_properties(LucentPathReblur PROPERTIES OUTPUT_NAME LucentPathReblurV2)
 target_compile_features(LucentPathReblur PRIVATE cxx_std_17)
 target_compile_definitions(LucentPathReblur PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(LucentPathReblur PRIVATE
