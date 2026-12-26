@@ -4,6 +4,8 @@
 
 ## First frame
 
+Run `git lfs install` before cloning the project. If the project was cloned without Git LFS, install it and run `git lfs pull` from the project root to retrieve the meshes used by Car.
+
 Open the project root in Unity **6000.7.1f1**. The project pins URP **17.7.0** in the [package manifest](../Packages/manifest.json).
 
 Use the Windows Editor with Direct3D 12. If you have several graphics APIs configured, close the Editor and launch it from PowerShell with the project root as your working directory. Adjust the installation path to match Unity Hub.
