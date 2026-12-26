@@ -22,7 +22,7 @@ Open any frame at full resolution. Rendered in Unity Play Mode at 1920 × 1080.
 
 ## Run Kitchen
 
-The repository contains a complete Unity project. Start with **Windows x64, Direct3D 12 and a hardware ray tracing GPU**. The tested configuration uses **Unity 6000.6.9f1**, URP **17.6.0** and a GeForce RTX 5070.
+The repository contains a complete Unity project. Start with **Windows x64, Direct3D 12 and a hardware ray tracing GPU**. The tested configuration uses **Unity 6000.7.1f1**, URP **17.7.0** and a GeForce RTX 5070.
 
 ```sh
 git clone https://github.com/Psyxoz13/LucentPath.git

@@ -4,12 +4,12 @@
 
 ## First frame
 
-Open the project root in Unity **6000.6.9f1**. The project pins URP **17.6.0** in the [package manifest](../Packages/manifest.json). Unity also resolves a Git dependency for Unity MCP. A running MCP server is unnecessary for rendering.
+Open the project root in Unity **6000.7.1f1**. The project pins URP **17.7.0** in the [package manifest](../Packages/manifest.json).
 
 Use the Windows Editor with Direct3D 12. If you have several graphics APIs configured, close the Editor and launch it from PowerShell with the project root as your working directory. Adjust the installation path to match Unity Hub.
 
 ```powershell
-$editor = 'C:\Program Files\Unity\Hub\Editor\6000.6.9f1\Editor\Unity.exe'
+$editor = 'C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe'
 & $editor -projectPath (Get-Location).Path -force-d3d12
 ```
 

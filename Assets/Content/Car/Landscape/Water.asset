@@ -25,7 +25,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs: []
     m_Ints:
-    - _LucentMaterialIndex: 92
+    - _LucentMaterialIndex: 50
     m_Floats:
     - _MotionScale: 1
     - _MotionSpeed: 0.56

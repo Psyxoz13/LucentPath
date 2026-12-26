@@ -48,7 +48,7 @@ namespace LucentPath.Editor
 
         public void OnPostprocessBuild(BuildCallbackContext context)
         {
-            if (!RequiresHost(context) || context.Report.summary.result != BuildResult.Succeeded)
+            if (!IsWindowsPlayerBuild(context) || context.Report.summary.result != BuildResult.Succeeded)
                 return;
 
             string executable = Path.GetFullPath(context.Report.summary.outputPath);
@@ -61,6 +61,12 @@ namespace LucentPath.Editor
                 if (!Directory.Exists(dataDirectory) || !File.Exists(Path.Combine(directory, "UnityPlayer.dll")))
                     throw new IOException("The Windows Player output is missing UnityPlayer.dll or its _Data folder.");
 
+                string plugins = Path.Combine(dataDirectory, "Plugins", "x86_64");
+                File.Copy(Path.Combine(plugins, "nvngx_dlssd.dll"), Path.Combine(directory, "nvngx_dlssd.dll"), true);
+                if (!LucentPathBuildSettings.instance.IncludeFrameGeneration)
+                    return;
+
+                File.Copy(Path.Combine(plugins, "nvngx_dlssg.dll"), Path.Combine(directory, "nvngx_dlssg.dll"), true);
                 string windowMode = PlayerSettings.fullScreenMode switch
                 {
                     FullScreenMode.FullScreenWindow or FullScreenMode.ExclusiveFullScreen => "fullscreen",
@@ -75,7 +81,7 @@ namespace LucentPath.Editor
             }
             catch (Exception exception)
             {
-                throw new BuildFailedException($"Could not install the LucentPath Windows host. {exception.Message}");
+                throw new BuildFailedException($"Could not install the LucentPath Windows runtime. {exception.Message}");
             }
             finally
             {
@@ -84,15 +90,17 @@ namespace LucentPath.Editor
             }
         }
 
-        private static bool RequiresHost(BuildCallbackContext context)
+        private static bool RequiresHost(BuildCallbackContext context) =>
+            IsWindowsPlayerBuild(context) && LucentPathBuildSettings.instance.IncludeFrameGeneration;
+
+        private static bool IsWindowsPlayerBuild(BuildCallbackContext context)
         {
             if (!context.IsPlayerBuild || context.Report.summary.platform != BuildTarget.StandaloneWindows64)
                 return false;
 
             var summary = context.Report.summary;
             return (summary.options & BuildOptions.BuildScriptsOnly) == 0 &&
-                string.Equals(Path.GetExtension(summary.outputPath), ".exe", StringComparison.OrdinalIgnoreCase) &&
-                LucentPathBuildSettings.instance.IncludeFrameGeneration;
+                string.Equals(Path.GetExtension(summary.outputPath), ".exe", StringComparison.OrdinalIgnoreCase);
         }
 
         private static string FindCMake()

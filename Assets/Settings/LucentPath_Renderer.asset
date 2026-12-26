@@ -74,12 +74,12 @@ MonoBehaviour:
     MotionVectorScaleY: 1
     ProjectId: 123
   StreamlineSettings:
-    ReflexMode: 0
-    FrameGeneration: 0
+    ReflexMode: 2
+    FrameGeneration: 1
     IsStreamlineEnabled: 1
     IsDlssRayReconstructionEnabled: 1
     IsSceneViewAllowed: 1
-    IsFallbackToUnityDlssOrNative: 0
+    IsFallbackToUnityDlssOrNative: 1
     IsWarnWhenUnavailable: 1
     RuntimeDirectory: Assets/LucentPath/Plugins/x86_64
     LogDirectory: Logs/Streamline

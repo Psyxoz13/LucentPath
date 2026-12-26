@@ -83,10 +83,10 @@ namespace UnityEngine.Rendering.Universal
                 return;
             }
 
-            ReportRealBackbufferMSAA(camera, true);
+            ReportDisplayTargetMSAA(camera, true);
             CreateCameraTargets(graph, camera, resources);
             DebugHandler?.Setup(graph, camera.isPreviewCamera);
-            SetupRenderGraphCameraProperties(graph, resources.activeColorTexture);
+            SetupRenderGraphDefaultCameraProperties(graph, resources.activeColorTexture);
 
             var drawPath = (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.SceneView) &&
                 _cameraPass.Prepare();
@@ -114,7 +114,7 @@ namespace UnityEngine.Rendering.Universal
                 if (camera.isHDROutputActive && camera.rendersOverlayUI)
                 {
                     var descriptor = new TextureDesc(camera.cameraTargetDescriptor);
-                    DrawScreenSpaceUIPass.ConfigureOffscreenUITextureDesc(ref descriptor);
+                    DrawScreenSpaceUIPass.ConfigureOffscreenUITextureDesc(ref descriptor, camera);
                     resources.overlayUITexture = graph.CreateTexture(descriptor);
                     _overlayUI.RenderOffscreen(graph, frameData, camera.cameraTargetDescriptor.depthStencilFormat, resources.overlayUITexture);
                 }
@@ -130,7 +130,7 @@ namespace UnityEngine.Rendering.Universal
                     if (camera.rendersOverlayUI)
                     {
                         var descriptor = new TextureDesc(camera.cameraTargetDescriptor);
-                        DrawScreenSpaceUIPass.ConfigureOffscreenUITextureDesc(ref descriptor);
+                        DrawScreenSpaceUIPass.ConfigureOffscreenUITextureDesc(ref descriptor, camera);
                         frameGenOverlay = graph.CreateTexture(descriptor);
                         _overlayUI.RenderOffscreen(graph, frameData, camera.cameraTargetDescriptor.depthStencilFormat, frameGenOverlay);
                     }

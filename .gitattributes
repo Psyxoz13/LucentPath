@@ -1,1 +1,2 @@
 *.spi1d -text
+Assets/Content/Car/Landscape/*_Full.asset filter=lfs diff=lfs merge=lfs -text
