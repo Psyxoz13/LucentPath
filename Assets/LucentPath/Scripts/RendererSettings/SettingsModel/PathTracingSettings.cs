@@ -38,6 +38,7 @@ namespace LucentPath.Rendering.Settings
         public bool IsEmissiveSurfelNee = false;
         public int EmissiveSurfelNeeMaxCandidates = 32;
         public bool IsSkyObjectLighting = true;
+        public bool AsyncShadowKeys;
         public int MaxLights = 32;
         public int MaxInstanceCount = 65536;
         public float MaxBounceDistance = 100f;

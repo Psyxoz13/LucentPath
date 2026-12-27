@@ -9,9 +9,9 @@ namespace LucentPath.Lighting
     {
         private static readonly int _analyticLightsTotalPowerProperty = Shader.PropertyToID("_AnalyticLightsTotalPower");
 
-        public static float ComputeAnalyticTotalPower(GpuLight[] lights)
+        public static float ComputeAnalyticTotalPower(System.ReadOnlySpan<GpuLight> lights)
         {
-            if (lights == null || lights.Length == 0)
+            if (lights.IsEmpty)
             {
                 return 0f;
             }

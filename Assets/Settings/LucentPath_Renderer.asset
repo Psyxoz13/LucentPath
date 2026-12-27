@@ -12,20 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 36c44a7c16feadb42820a48e30f66420, type: 3}
   m_Name: LucentPath_Renderer
   m_EditorClassIdentifier: Assembly-CSharp::LucentPath.Rendering.LucentPathRendererData
-  debugShaders:
-    debugReplacementPS: {fileID: 0}
-    hdrDebugViewPS: {fileID: 0}
-    probeVolumeSamplingDebugComputeShader: {fileID: 0}
-  probeVolumeResources:
-    probeVolumeDebugShader: {fileID: 0}
-    probeVolumeFragmentationDebugShader: {fileID: 0}
-    probeVolumeOffsetDebugShader: {fileID: 0}
-    probeVolumeSamplingDebugShader: {fileID: 0}
-    probeSamplingDebugMesh: {fileID: 0}
-    probeSamplingDebugTexture: {fileID: 0}
-    probeVolumeBlendStatesCS: {fileID: 0}
-  m_RendererFeatures: []
-  m_RendererFeatureMap: 
   PathTracingRayGenShader: {fileID: 4807578003741378534, guid: 8dccd0c88d170b94db4d57f8e3648cd6, type: 3}
   ResolveSecondaryGuidesCompute: {fileID: 7200000, guid: 62adbae66bbb4a69840e0672ecf64fcf, type: 3}
   AccumulateFrameCompute: {fileID: 7200000, guid: a5c0ce11604e4c81879c0036f91633c5, type: 3}
@@ -109,6 +95,7 @@ MonoBehaviour:
     IsEmissiveSurfelNee: 0
     EmissiveSurfelNeeMaxCandidates: 8
     IsSkyObjectLighting: 1
+    AsyncShadowKeys: 1
     MaxLights: 32
     MaxInstanceCount: 65536
     MaxBounceDistance: 100

@@ -1,6 +1,18 @@
 #ifndef LUCENT_PATH_HIT_PACK_INCLUDED
 #define LUCENT_PATH_HIT_PACK_INCLUDED
 
+uint _LucentSplitGeometryMask;
+
+uint LucentRendererId(uint rawId)
+{
+    return rawId & ~_LucentSplitGeometryMask;
+}
+
+uint LucentGeometryIndex(uint rawId, uint geometry)
+{
+    return geometry | ((rawId & _LucentSplitGeometryMask) >> 20u);
+}
+
 #define LUCENT_HIT_IOR_REMAP_MAX 2.5
 
 float2 _LucentSignNotZero(float2 v)

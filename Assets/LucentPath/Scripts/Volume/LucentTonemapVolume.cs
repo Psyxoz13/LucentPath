@@ -1,7 +1,6 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
@@ -45,7 +44,7 @@ namespace LucentPath.Rendering
     }
 
     [Serializable, VolumeComponentMenu("LucentPath/Tonemapping")]
-    [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
+    [SupportedOnRenderPipeline(typeof(LucentPathPipelineAsset))]
     public class LucentTonemapVolume : VolumeComponent, IPostProcessComponent
     {
         [Tooltip("Selects the documented display transform applied during the final LucentPath presentation pass.")]

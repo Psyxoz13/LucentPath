@@ -8,7 +8,6 @@ using UnityEditor.UIElements;
 using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.UIElements;
 
 namespace LucentPath.EditorUi.RendererSettings
@@ -137,19 +136,8 @@ namespace LucentPath.EditorUi.RendererSettings
                 });
         }
 
-        internal bool IsUsedByCurrentRenderPipeline()
-        {
-            if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset urp)
-                return false;
-
-            foreach (var renderer in urp.rendererDataList)
-            {
-                if (renderer == Asset)
-                    return true;
-            }
-
-            return false;
-        }
+        internal bool IsUsedByCurrentRenderPipeline() =>
+            GraphicsSettings.currentRenderPipeline is LucentPathPipelineAsset pipeline && pipeline.Renderer == Asset;
 
         internal void OnPathTracingSectionVisibilityChanged(bool visible) =>
             SetSectionVisibility(PathTracingSectionPrefsKey, ref _isPathTracingShown, visible);

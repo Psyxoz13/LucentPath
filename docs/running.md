@@ -6,7 +6,7 @@
 
 Run `git lfs install` before cloning the project. If the project was cloned without Git LFS, install it and run `git lfs pull` from the project root to retrieve the meshes used by Car.
 
-Open the project root in Unity **6000.7.1f1**. The project pins URP **17.7.0** in the [package manifest](../Packages/manifest.json).
+Open the project root in Unity **6000.7.1f1**. The project pins SRP Core **17.7.0** and retains URP for shader includes and imported assets in the [package manifest](../Packages/manifest.json).
 
 Use the Windows Editor with Direct3D 12. If you have several graphics APIs configured, close the Editor and launch it from PowerShell with the project root as your working directory. Adjust the installation path to match Unity Hub.
 
@@ -48,7 +48,7 @@ The [debugger registration](../Assets/LucentPath/Scripts/RenderPipeline/LucentPa
 
 ## Set up a scene
 
-The [PC pipeline asset](../Assets/Settings/PC_RPAsset.asset) has two renderer entries. LucentPath is the default at index 1. In Kitchen the camera inherits that default. If a new camera shows the rasterized scene, check the active quality level's pipeline asset and the camera's **Renderer** choice first.
+The [LucentPath pipeline asset](../Assets/Settings/LucentPath_Pipeline.asset) is assigned in Graphics and the PC quality level. It references the renderer settings, default Volume profile and presentation shader. Game and Scene View cameras use path tracing by default. Add LucentPath Camera to override the Volume layer mask, trigger, HDR output or camera stack. Display Only draws the background and overlay UI for ShaderWarmup.
 
 For a small test, duplicate [Lights](../Assets/Scenes/Lights.unity). Place a sphere above a plane and keep a single rectangle light off to one side. Use the same material shader for both meshes. The light should produce a highlight on the sphere and a soft shadow on the plane. Increase roughness, then enlarge the light. The first change broadens the specular response. The second also changes the shadow penumbra.
 

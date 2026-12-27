@@ -1,13 +1,12 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
     [Serializable, VolumeComponentMenu("LucentPath/Sampling")]
     [DisplayInfo(name = "LucentPath Sampling")]
-    [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
+    [SupportedOnRenderPipeline(typeof(LucentPathPipelineAsset))]
     public sealed class LucentSamplingVolume : VolumeComponent
     {
         [Tooltip("Independent path samples per pixel per frame. Blends with the lower-priority budget and rounds once for dispatch.")]

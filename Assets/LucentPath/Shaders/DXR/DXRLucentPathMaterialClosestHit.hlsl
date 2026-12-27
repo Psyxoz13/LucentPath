@@ -199,7 +199,7 @@ GpuSurfaceHit EvaluateLucentPathRayTracingSurface(AttributeData attributes, floa
 
     GpuSurfaceHit surfaceHit = CreateEmptySurfaceHit();
     surfaceHit.t = hitDistance;
-    surfaceHit.instanceId = InstanceID();
+    surfaceHit.instanceId = LucentRendererId(InstanceID());
     surfaceHit.uv = uvRaw;
     surfaceHit.materialIndex = (uint)max(_LucentMaterialIndex, 0);
 
@@ -250,9 +250,9 @@ void ClosestHitMain(inout RayPayload payload : SV_RayPayload, AttributeData attr
     float hitDistance = RayTCurrent();
     GpuSurfaceHit surfaceHit = EvaluateLucentPathRayTracingSurface(attributes, rayDirection, hitDistance, GetRayPayloadRayType(payload));
     PackHitPayload(payload, surfaceHit);
-    SetRayPayloadGeometryIndex(payload, GeometryIndex());
+    SetRayPayloadGeometryIndex(payload, LucentGeometryIndex(InstanceID(), GeometryIndex()));
 #if defined(LUCENT_PATH_OPENPBR_SHADER)
-    if (_OpenPbrTransmissionWeight <= 1e-4 && InstanceID() <= 0xFFFFFu && GeometryIndex() <= 0xFFu)
+    if (_OpenPbrTransmissionWeight <= 1e-4 && surfaceHit.instanceId <= 0xFFFFFu && GeometryIndex() <= 0xFFu)
         payload.g6 |= LUCENT_PAYLOAD_OPAQUE_BLOCKER;
 #endif
 }

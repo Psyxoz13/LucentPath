@@ -61,9 +61,31 @@ namespace LucentPath.Rendering
         public bool IsBloomProfileWarningLogged;
         public bool IsBloomMaterialWarningLogged;
 
+        public ComputeBuffer PathStateBuffer;
+        public ComputeBuffer ShadowWorkBuffer;
+        public ComputeBuffer PathDistanceBuffer;
+        public ComputeBuffer HitGBuffer;
         public ComputeBuffer LightBuffer;
         public ComputeBuffer SobolMatricesBuffer;
-        public ComputeBuffer MaterialCache;
+        public WavefrontScratch Scratch;
+
+        internal struct WavefrontScratch
+        {
+            public GraphicsBuffer SimplePathIndicesBuffer;
+            public GraphicsBuffer ComplexPathIndicesBuffer;
+            public GraphicsBuffer DeltaReflectionPrimaryHitsBuffer;
+            public GraphicsBuffer MaterialCache;
+            public bool KeysCleared;
+
+            public void Release()
+            {
+                SimplePathIndicesBuffer?.Dispose();
+                ComplexPathIndicesBuffer?.Dispose();
+                DeltaReflectionPrimaryHitsBuffer?.Dispose();
+                MaterialCache?.Dispose();
+                this = default;
+            }
+        }
         public ComputeBuffer EmissiveSurfelBuffer;
         public ComputeBuffer EmissiveSurfelCounter;
         public ComputeBuffer EmissiveSurfelOccupancy;

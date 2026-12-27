@@ -2,9 +2,35 @@
 
 # Inside a frame
 
-The custom URP renderer records the camera's RenderGraph and invokes the LucentPath render pass, which resolves camera settings from the Volume stack. The core renderer manages the acceleration structure and camera resources. [URP renderer](../Assets/LucentPath/Scripts/RenderPipeline/UrpRenderer/LucentPathUrpRenderer.cs) · [Render pass](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderPass.cs) · [Core renderer](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs)
+The LucentPath pipeline records the camera's RenderGraph and invokes the LucentPath render pass, which resolves camera settings from the Volume stack. The core renderer manages the acceleration structure and camera resources. [LucentPath pipeline](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderPipeline.cs) · [Render pass](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderPass.cs) · [Core renderer](../Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs)
 
 The ray generation pass records the loops over samples, path planes and bounces. The ray generation shader handles intersections and terminal events. [DXR dispatch](../Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) · [Ray generation](../Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace)
+
+## Camera output
+
+Unity culls visible lights without per-object light lists, shadow casters or reflection probes. DXR selects geometry separately. A full-viewport Game camera with no stack, gizmos or HDR display conversion can write its last composite directly into the imported screen buffer or a matching 2D render texture. Other cameras keep an intermediate color texture for composition. The DLSS-G HUD-less capture precedes overlay UI.
+
+[Unity 6000.7 CullingOptions](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.CullingOptions.html) · [RenderGraph.ImportBackbuffer](https://github.com/Unity-Technologies/Graphics/blob/6000.7/staging/Packages/com.unity.render-pipelines.core/Runtime/RenderGraph/RenderGraph.cs) · [Unity ShaderKeywordFilter](https://docs.unity3d.com/ja/current/ScriptReference/ShaderKeywordFilter.FilterAttribute.html) · [Unity HLSL HDROutput](https://github.com/Unity-Technologies/Graphics/blob/6000.7/staging/Packages/com.unity.render-pipelines.core/ShaderLibrary/HDROutput.hlsl)
+
+## Scene and camera resources
+
+Sequential cameras share one persistent acceleration structure. ObjectDispatcher tracks scene components, mesh and material changes and MeshRenderer world transforms. Unchanged geometry with the same mesh LOD reuses the existing structure. Moving individual renderers update their transforms. Instanced meshes replace only changed ranges and preserve the first stable ID of each range. Deforming meshes still request a GPU build.
+
+For individual rigid meshes with multiple LODs, LucentPath replaces the affected renderer’s entries when the selected level or transforms change. Each triangle submesh gets one AddInstance call with the original material, current and previous matrices and a common LOD. The native path handles skinned meshes, property blocks, extra vertex streams, static batching, custom build flags, unsupported motion modes and incompatible material layouts. [Unity 6000.7 RayTracingMeshInstanceConfig](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingMeshInstanceConfig.html) · [AddInstance](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingAccelerationStructure.AddInstance.html) · [UnityCsReference RTAS](https://github.com/Unity-Technologies/UnityCsReference/blob/master/Runtime/Export/Graphics/RayTracingAccelerationStructure.bindings.cs) · [Unity Graphics InstanceCuller](https://github.com/Unity-Technologies/Graphics/blob/6000.7/staging/Packages/com.unity.render-pipelines.core/Runtime/GPUDriven/Culling/InstanceCuller.cs) · [D3D12 24-bit InstanceID](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_raytracing_instance_desc) · [DXR HLSL GeometryIndex](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#geometryindex)
+
+Changes to scene membership, tracked meshes, material shaders, render queues or a native renderer’s selected mesh LOD trigger a fresh CullInstances pass with material CRCs. The same full path handles unsupported layouts and mismatched instance counts. In the Profiler, compare LucentPath.RTAS.Update with LucentPath.RTAS.CullInstances and LucentPath.RTAS.Build to distinguish CPU updates from GPU build requests. [Unity 6000.7 UpdateInstanceTransform](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingAccelerationStructure.UpdateInstanceTransform.html) · [UpdateInstanceGeometry](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingAccelerationStructure.UpdateInstanceGeometry.html) · [AddInstances](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingAccelerationStructure.AddInstances.html) · [SRP Core WorldProcessor](https://github.com/Unity-Technologies/Graphics/blob/6000.7/staging/Packages/com.unity.render-pipelines.core/Runtime/GPUDriven/SceneProcessors/WorldProcessor.cs) · [InstanceCuller](https://github.com/Unity-Technologies/Graphics/blob/6000.7/staging/Packages/com.unity.render-pipelines.core/Runtime/GPUDriven/Culling/InstanceCuller.cs) · [DXR HLSL InstanceID](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#instanceid)
+
+Material edits preserve active 12-bit slots. ObjectDispatcher reports changes before RTAS preparation. Changed rows upload in contiguous ranges. Atlas updates preserve valid layer positions and recopy changed sources, rebuilding an array when dimensions change. Mesh LOD batches reuse cached bounds and biases across camera motion. Direct AddInstances remains in use because the D3D12 debug layer reported error 322 in RTAS.Build with both indirect overloads on Unity 6000.7.1f1 and RTX 5070.
+
+RenderGraph owns simple and complex indices, delta hits (48 bytes per internal pixel combined) and shadow keys. The graph pool can retain those allocations. Async Shadow Keys schedules the clear on the compute queue alongside graphics RTAS preparation when supported, except for edit-mode Game cameras. The tracing pass declares read-write access to the keys. CSBuildShadeArgs resets shadow replay arguments on the GPU.
+
+[Unity 6000.7 ComputeBuffer.SetData](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/ComputeBuffer.SetData.html) · [Unity 6000.7 AddInstancesIndirect](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingAccelerationStructure.AddInstancesIndirect.html) · [SRP Core RenderGraph](https://github.com/Unity-Technologies/Graphics/blob/6000.7/staging/Packages/com.unity.render-pipelines.core/Runtime/RenderGraph/IRenderGraphBuilder.cs) · [DXR HLSL InstanceID](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#instanceid) · [NVIDIA Wavefront Path Tracing](https://research.nvidia.com/publication/2013-07_megakernels-considered-harmful-wavefront-path-tracing-gpus)
+
+The light uploader compares the active rows with the last GPU upload before updating light data, directional indices and total power.
+
+The SRP submits cameras sequentially on the graphics queue. Path state, shadow work, distance and stored hits share one set of buffers sized for the largest internal pixel count among retained cameras. These buffers cost 164 bytes per pixel. Each camera keeps its own temporal histories. Concurrent camera execution would require synchronization or separate buffers.
+
+[Unity 6000.7 AddInstances](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingAccelerationStructure.AddInstances.html) · [Unity 6000.7 Submit](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.ScriptableRenderContext.Submit.html) · [Unity ComputeBuffer.SetData](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/ComputeBuffer.SetData.html) · [UnityCsReference RTAS](https://github.com/Unity-Technologies/UnityCsReference/blob/master/Runtime/Export/Graphics/RayTracingAccelerationStructure.bindings.cs) · [DXR HLSL InstanceID](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#instanceid) · [NVIDIA Wavefront Path Tracing](https://research.nvidia.com/publication/2013-07_megakernels-considered-harmful-wavefront-path-tracing-gpus)
 
 ## From a camera sample to a pixel
 
@@ -35,7 +61,9 @@ The diagram shows data dependencies. The main path and two reflection planes are
 
 ### 1. Find the first surface
 
-`RayGenPrimarySample` generates the camera ray, traces it and prepares guides such as surface identity and motion. A jittered radiance sample can hit a different object from the guide ray at a silhouette. Check the owner comparison in this entry point when a shadow appears to stick to the foreground. With checkerboard enabled, primary visibility still supplies information on pixels that skip shading that frame.
+With adaptive sampling, `RayGenAdaptiveGuides` traces visibility first. The coverage and budget passes then allocate samples. `RayGenPrimarySample` reuses a saved payload when `DxrUseCachedPrimary()` allows it. Otherwise it traces the camera ray. Without adaptive coverage this entry point can also trace a separate guide ray. A jittered radiance sample can hit a different object from the guide ray at a silhouette.
+
+Pixels with dominant transmission (`Guide2.z > 0.5`) receive full shading. The adaptive path writes the override into the mask after allocation. Ordinary checkerboard applies the same test before parity. The requested percentage therefore sets an initial budget. Measure actual shaded pixels before comparing modes. [Mask logic](../Assets/LucentPath/Shaders/LucentPathCheckerboard.hlsl) · [Pass timings](gpu-passes.md)
 
 The renderer uses three representations at different points in the pipeline.
 
@@ -50,6 +78,8 @@ A queue slot identifies work. The path index stored in that slot identifies the 
 ### 2. Compact, shade and trace
 
 [CSCompactPaths](../Assets/LucentPath/Shaders/Passes/LucentPathPass_CompactPaths.compute) rejects inactive paths, appends the remaining indices to the continuation queue and classifies hits into simple and complex material queues. `CSBuildShadeArgs` converts counts to indirect compute arguments. Splitting the work lets simple materials execute a smaller shader variant.
+
+On the compact main plane, `RayGenPrimaryLighting` reads the active list and evaluates first-vertex direct lighting. Later vertices and the initial shading of reflection planes use `CSShadeNee` in two material queues, then `RayGenCoverageLighting` consumes shadow work. An entry can carry guide data or request another lighting evaluation. Without compaction the renderer dispatches coverage lighting and advance directly over the image.
 
 The two [shade kernels](../Assets/LucentPath/Shaders/Passes/LucentPathPass_Shade.compute) share [LightAdvanceBody](../Assets/LucentPath/Shaders/LucentPathPass_LightAdvance.hlsl) through compile-time variants.
 
@@ -84,6 +114,8 @@ In the wave environment variant, `GetLateNeeSampleWeight` returns one for bounce
 ### 4. Follow a ray through glass
 
 For eligible smooth dielectrics, LucentPath saves the primary hit and its pixel index. `RayGenDeltaReflectionPlane` and `RayGenSecondDeltaReflectionPlane` load that hit to start their branches. The second branch traces the next dielectric vertex. Reusing the first hit saves a camera intersection, while subsequent segments still require visibility tests and shading.
+
+With separate distant lighting, [SplitPrimaryDielectric](../Assets/LucentPath/Shaders/LucentPathShading.hlsl) also admits smooth thick transmitting surfaces with a diffuse component and no significant conductor, coat, sheen or subsurface component. The main plane takes transmission and evaluates primary direct lighting once. The reflection plane samples the remaining reflective lobes, including diffuse. The second vertex retains the stricter delta test. Profile both the branch launches and their continuation loops.
 
 A reflected lamp and the object behind the pane can have different previous positions and depths. [Secondary guide resolution](../Assets/LucentPath/Shaders/Passes/LucentPathPass_ResolveSecondaryGuides.compute) converts events into per-signal guides. Follow the projected sky, missing event and previous-position branches separately when debugging glass. A guide can be valid for the present frame while its previous projection is unusable.
 

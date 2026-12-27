@@ -82,21 +82,14 @@ namespace LucentPath.Rendering
         public int DlssSceneSignature;
         public RTHandle DlssBiasColorMask;
 
-        public ComputeBuffer PathStateBuffer;
-        public ComputeBuffer ShadowWorkBuffer;
-        public ComputeBuffer PathDistanceBuffer;
-        public ComputeBuffer HitGBuffer;
         public ComputeBuffer PathReuseScratch;
         public ComputeBuffer PathReuseCells;
         public bool WasPathReuseActive;
         public int RadianceCacheCapacity;
         public ComputeBuffer PathFlagsBuffer;
         public ComputeBuffer ActivePathIndicesBuffer;
-        public ComputeBuffer SimplePathIndicesBuffer;
-        public ComputeBuffer ComplexPathIndicesBuffer;
         public ComputeBuffer BootstrapActiveIndicesBuffer;
         public ComputeBuffer RadianceCacheBuffer;
-        public ComputeBuffer DeltaReflectionPrimaryHitsBuffer;
         public GraphicsBuffer ShadowReplayArgsBuffer;
         public GraphicsBuffer DispatchArgsBuffer;
         public ComputeBuffer AdaptiveSamples;

@@ -3,11 +3,10 @@ using LucentPath.Upscale.DLSS;
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
-    public abstract class LucentPathRendererSettings : LucentPathUrpRendererData
+    public abstract class LucentPathRendererSettings : ScriptableObject
     {
         public Action OnValidated;
 
@@ -55,9 +54,8 @@ namespace LucentPath.Rendering
 
 #endif
 
-        protected override void OnValidate()
+        protected void OnValidate()
         {
-            base.OnValidate();
             OnValidated?.Invoke();
         }
     }

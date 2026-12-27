@@ -92,9 +92,14 @@ void WriteShadeBucketArgs(uint count, uint baseIndex)
     _DispatchArgs[baseIndex + 3u] = gx * 64u;
 }
 
+RWStructuredBuffer<uint> _ShadowReplayArgs;
+
 [numthreads(1, 1, 1)]
 void CSBuildShadeArgs(uint3 id : SV_DispatchThreadID)
 {
+    _ShadowReplayArgs[0] = 0u;
+    _ShadowReplayArgs[1] = 1u;
+    _ShadowReplayArgs[2] = 1u;
     WriteShadeBucketArgs(_DispatchArgs[3], 8u);
     WriteShadeBucketArgs(_DispatchArgs[4], 12u);
 }

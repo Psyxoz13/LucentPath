@@ -7,6 +7,7 @@
     "com.unity.inputsystem": "6.7.0",
     "com.unity.multiplayer.center": "3.0.0",
     "com.unity.probuilder": "6.1.4",
+    "com.unity.render-pipelines.core": "17.7.0",
     "com.unity.render-pipelines.universal": "17.7.0",
     "com.unity.rendering.denoising": "1.0.5",
     "com.unity.test-framework": "1.9.0",

@@ -1,12 +1,11 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
     [Serializable, VolumeComponentMenu("LucentPath/Light Paths")]
-    [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
+    [SupportedOnRenderPipeline(typeof(LucentPathPipelineAsset))]
     public sealed class LucentLightPathsVolume : VolumeComponent
     {
         [Tooltip("Bounce budget for primary diffuse and glossy surfaces.")]

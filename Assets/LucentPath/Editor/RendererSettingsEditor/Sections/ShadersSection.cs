@@ -31,6 +31,8 @@ namespace LucentPath.EditorUi.RendererSettings
         {
             var path = Asset.PathTracingSettings;
             var guiding = Asset.RadianceCacheSettings;
+            AddToggleField(parent, "Async Shadow Keys", () => path.AsyncShadowKeys, value => path.AsyncShadowKeys = value,
+                "Clear the shadow material cache on the compute queue while graphics prepares the acceleration structure.");
             AddIntSliderField(parent, "Max Lights", () => path.MaxLights, value => path.MaxLights = value, 1, 128,
                 "Upper limit for lights uploaded to the path tracer.");
             AddMinIntField(parent, "Max Instance Count", () => path.MaxInstanceCount, value => path.MaxInstanceCount = value, 1,

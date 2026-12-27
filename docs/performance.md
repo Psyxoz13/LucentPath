@@ -2,6 +2,8 @@
 
 # Measuring LucentPath in Kitchen
 
+For the post-patch Car profile, see [GPU time by pass](gpu-passes.md). The Kitchen measurements below are a historical player baseline.
+
 Moving from the kitchen island to the upper glass adds 3.6–6.1 ms to the 95th percentile of GPU frame time in these runs. Resolution and sample budget stay constant. The view through glass sends more pixels down additional reflection paths. Their cost extends beyond the initial reflection rays to shading, visibility queries and reconstruction.
 
 ## Reference runs
@@ -50,17 +52,7 @@ cameraTransform.SetPositionAndRotation(
 
 Start with GPU markers in the Editor. In the Release captures above, per-marker GPU recorders returned zero. Use full-frame timing for acceptance. The [dispatch loop](../Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) defines the marker boundaries.
 
-| Marker under `LucentPath.DXR` | What it covers |
-| --- | --- |
-| `PrimarySample` | Camera rays, first hit and primary guides |
-| `Shade.Primary`, `Shade.Bounce` | Initial shading on a plane and later shading, including compaction when enabled. Each can include both NEE and path advancement |
-| `RTASIntersectResolve` | Continuation intersection and hit or miss handling, including survivor compaction on applicable bounces |
-| `DeltaReflectionPlane` | Launches of both glass reflection branches. Subsequent shading and tracing appear under the normal wavefront markers |
-| `ResolveSecondaryGuides` | Reflection and transmission guides |
-| `AccumulateFrame` | Temporal accumulation and associated work |
-| `Reblur` | Optional REBLUR integration |
-
-Markers can be nested and repeated. The duration of `DeltaReflectionPlane` alone underestimates the work caused by glass. To isolate NEE, capture `CSShadeNee` separately from `CSShadeAdvance` and group dispatches by bounce and plane.
+Use the [pass map and timing tables](gpu-passes.md) to identify parent and child markers. In particular, `CoverageLighting` includes primary lighting and shadow queue processing inside the shade markers. `DeltaReflectionPlane` covers the two launches only. With adaptive sampling, include `Adaptive.Guides` and `Adaptive.Allocation` when comparing primary visibility. Compare complete frames from the same workload before attributing a regression to a patch.
 
 ## Check the image separately
 

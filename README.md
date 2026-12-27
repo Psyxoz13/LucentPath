@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) · [Documentation](docs/README.md) · [Writing shaders](docs/shaders.md) · [License](LICENSE.md)
 
-LucentPath is a real-time wavefront path tracer integrated into Unity's Universal Render Pipeline (URP) through RenderGraph. It targets Windows x64 with Direct3D 12 and DXR.
+LucentPath is a real-time wavefront path tracer built on a custom Unity Scriptable Render Pipeline with SRP Core RenderGraph. It targets Windows x64 with Direct3D 12 and DXR.
 
 ![Kitchen scene rendered by LucentPath](docs/images/kitchen-91efa7c/overview.png)
 
@@ -25,7 +25,7 @@ LucentPath is a real-time wavefront path tracer integrated into Unity's Universa
 
 ## Requirements and first run
 
-- Unity **6000.7.1f1** with URP **17.7.0**. Versions are pinned in [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt) and the [package manifest](Packages/manifest.json).
+- Unity **6000.7.1f1** with SRP Core **17.7.0**. Versions are pinned in [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt) and the [package manifest](Packages/manifest.json).
 - A Direct3D 12 GPU and driver with compute shader, hardware ray tracing and inline ray tracing support.
 - Git LFS to retrieve the meshes used by the Car scene.
 
@@ -57,7 +57,7 @@ Open the cloned project in Unity Hub, load [Kitchen](Assets/Scenes/Kitchen.unity
 | Sampling | Full-rate, adaptive and checkerboard modes |
 | Optional integrations | [NRD REBLUR](Native/LucentPathReblur/README.md), DLSS Super Resolution, DLAA, and [Streamline integration](Native/LucentPathStreamline/README.md) for Ray Reconstruction, Reflex and Frame Generation |
 
-Start with the [URP renderer](Assets/LucentPath/Scripts/RenderPipeline/UrpRenderer/LucentPathUrpRenderer.cs) for RenderGraph integration, the [per-camera renderer](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs) for execution and reconstruction selection, and the [ray-generation shader](Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace) for GPU traversal.
+Start with the [LucentPath pipeline](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderPipeline.cs) for RenderGraph integration, the [per-camera renderer](Assets/LucentPath/Scripts/RenderPipeline/LucentPathRenderer.cs) for execution and reconstruction selection, and the [ray-generation shader](Assets/LucentPath/Shaders/DXR/Passes/DXRLucentPathPass_RayGen.raytrace) for GPU traversal.
 
 ## Scenes and profiling
 

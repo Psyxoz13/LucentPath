@@ -16,6 +16,10 @@ namespace LucentPath.Rendering
         private static readonly CustomSampler _blitMarker = CustomSampler.Create("LucentPath.DXR.Blit", true);
         private static readonly CustomSampler _rayReconstructionMarker = CustomSampler.Create("LucentPath.DXR.DLSS.RayReconstruction", true);
         private static readonly CustomSampler _dlssSuperResolutionMarker = CustomSampler.Create("LucentPath.DXR.DLSS.SuperResolution", true);
+        private static readonly int _splitGeometryMask = Shader.PropertyToID("_LucentSplitGeometryMask");
+        private static readonly ProfilerMarker _rtasUpdate = new("LucentPath.RTAS.Update");
+        private static readonly ProfilerMarker _rtasCull = new("LucentPath.RTAS.CullInstances");
+        private static readonly CustomSampler _rtasBuild = CustomSampler.Create("LucentPath.RTAS.Build", true);
         private const int SobolDimensionCount = 256;
         private const int SobolMatrixSize = 52;
         private const int TaaReferenceInterval = 8;
@@ -33,10 +37,9 @@ namespace LucentPath.Rendering
         private readonly DXRBloomPass _bloom;
         private readonly SkyboxCubemapBaker _skyboxBaker = new();
         private readonly EnvironmentImportanceSampler _envImportance = new();
-        private readonly DistantLightIndexBuffer _distantLightIndices = new();
         private readonly MultiScatterLut _msLut = new();
         private readonly DXRMaterialTable _materialTable = new();
-        private readonly UnityEngine.Rendering.Universal.LucentPathInstanceBatches _batches = new();
+        private readonly LucentPathInstanceBatches _batches = new();
         private RayTracingAccelerationStructure _rtas;
 
         private RayTracingInstanceCullingConfig _rtasCullingConfig;
@@ -117,56 +120,67 @@ namespace LucentPath.Rendering
             int outputWidth,
             int outputHeight)
         {
-            RenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped, outputWidth, outputHeight,
-                ResolveCameraSettings(camera, VolumeManager.instance.stack));
-        }
-
-        internal void RenderCamera(
-            CommandBuffer cmd,
-            Camera camera,
-            CullingResults cullingResults,
-            RTHandle target,
-            bool isTargetYFlipped,
-            int outputWidth,
-            int outputHeight,
-            LucentCameraRenderSettings settings,
-            bool isFrameGenerationCamera = false)
-        {
-            if (_resources.SobolMatricesBuffer == null)
+            var settings = ResolveCameraSettings(camera, VolumeManager.instance.stack);
+            var plan = Plan(camera, outputWidth, outputHeight, settings, out bool rr);
+            int pixels = checked(plan.InputWidth * plan.InputHeight);
+            if (_standalone.SimplePathIndicesBuffer == null || _standalone.SimplePathIndicesBuffer.count != pixels ||
+                _standalone.MaterialCache.count != CacheCapacity)
             {
-                return;
+                _standalone.Release();
+                _standalone.SimplePathIndicesBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, pixels, 4);
+                _standalone.ComplexPathIndicesBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, pixels, 4);
+                _standalone.DeltaReflectionPrimaryHitsBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw,
+                    checked(pixels * DXRCameraResourceCache.DeltaReflectionRecordWordCount), 4);
+                _standalone.MaterialCache = new GraphicsBuffer(GraphicsBuffer.Target.Structured, CacheCapacity, 4);
             }
-
-#if UNITY_EDITOR
-            _isEditorWarmupRequested |= TryRenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped, outputWidth, outputHeight, settings);
-#else
-            TryRenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped, outputWidth, outputHeight, settings, isFrameGenerationCamera);
-#endif
+            RenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped, settings, false, plan, rr, _standalone, null);
         }
 
-        private bool TryRenderCamera(
-            CommandBuffer cmd,
-            Camera camera,
-            CullingResults cullingResults,
-            RTHandle target,
-            bool isTargetYFlipped,
-            int outputWidth,
-            int outputHeight,
-            LucentCameraRenderSettings settings,
-            bool isFrameGenerationCamera = false)
+        private DXRPipelineResources.WavefrontScratch _standalone;
+        internal int CacheCapacity => Mathf.Max(1, _resources.Asset.PathTracingSettings.MaxInstanceCount);
+        internal ComputeKernel ShadowClear => _resources.ClearShadowKeys;
+
+        internal DlssRenderPlan Plan(Camera camera, int width, int height, LucentCameraRenderSettings settings, out bool rr)
+        {
+            bool debug = settings.DebugVisualization != LucentPathDebugVisualizationMode.None;
+            rr = _streamlineDlssRR.TryResolveRenderPlan(camera, width, height, debug, out var plan);
+            if (rr) return plan;
+            var streamline = _resources.Asset.StreamlineSettings;
+            return streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
+                ? DlssRenderPlan.Native(width, height)
+                : _dlss.ResolveRenderPlan(camera, width, height, debug);
+        }
+
+        internal void RenderCamera(CommandBuffer cmd, Camera camera, CullingResults cullingResults, RTHandle target,
+            bool isTargetYFlipped, LucentCameraRenderSettings settings, bool presentation, DlssRenderPlan plan,
+            bool rr, DXRPipelineResources.WavefrontScratch scratch, bool? preparedMotion)
+        {
+            if (_resources.SobolMatricesBuffer == null) return;
+            _resources.Scratch = scratch;
+            try
+            {
+#if UNITY_EDITOR
+                presentation = false;
+#endif
+                bool warmup = TryRenderCamera(cmd, camera, cullingResults, target, isTargetYFlipped,
+                    settings, presentation, plan, rr, preparedMotion);
+#if UNITY_EDITOR
+                _isEditorWarmupRequested |= warmup;
+#endif
+            }
+            finally
+            {
+                _resources.Scratch = default;
+            }
+        }
+
+        private bool TryRenderCamera(CommandBuffer cmd, Camera camera, CullingResults cullingResults, RTHandle target,
+            bool isTargetYFlipped, LucentCameraRenderSettings settings, bool isFrameGenerationCamera,
+            DlssRenderPlan dlssPlan, bool useRayReconstruction, bool? preparedMotion)
         {
             bool debugView = settings.DebugVisualization != LucentPathDebugVisualizationMode.None;
-            bool useRayReconstruction = _streamlineDlssRR.TryResolveRenderPlan(
-                camera, outputWidth, outputHeight, debugView, out var dlssPlan);
             var denoiserMode = useRayReconstruction ? NativeDenoiserMode.Native : _resources.Asset.ATrousSettings.Mode;
             bool nativeFullRate = denoiserMode != NativeDenoiserMode.Native;
-            if (!useRayReconstruction)
-            {
-                var streamline = _resources.Asset.StreamlineSettings;
-                dlssPlan = streamline?.IsRuntimeActive == true && !streamline.IsFallbackToUnityDlssOrNative
-                    ? DlssRenderPlan.Native(outputWidth, outputHeight)
-                    : _dlss.ResolveRenderPlan(camera, outputWidth, outputHeight, debugView);
-            }
             bool allowSparseShading = !nativeFullRate && !useRayReconstruction &&
                 _resources.CheckerboardResolve.Compute != null;
             bool useCheckerboard = allowSparseShading && _resources.Asset.CheckerboardSettings.IsEnabled;
@@ -368,32 +382,17 @@ namespace LucentPath.Rendering
             _msLut.BakeIfNeeded(cmd);
             _msLut.BindGlobals(cmd);
 
-            _rtasCullingConfig.lodParameters = new LODParameters
-            {
-                isOrthographic = camera.orthographic,
-                orthoSize = camera.orthographicSize,
-                cameraPosition = camera.transform.position,
-                fieldOfView = camera.fieldOfView,
-                cameraPixelHeight = camera.pixelHeight
-            };
-
-            _rtas.ClearInstances();
-
-            var rtasCullingResults = _rtas.CullInstances(ref _rtasCullingConfig);
+            bool geometryMotion = preparedMotion ?? PrepareRtas(cmd, camera);
             cmd.SetRayTracingIntParam(_resources.PathTracingRayGenShader,
                 PipelineShaderProperties.CameraMotionOnlyProperty, Application.isPlaying ? 0 : 1);
-
-            _materialTable.Update(rtasCullingResults.materialsCRC);
-            _batches.Apply(_rtas, ref _rtasCullingConfig, _materialTable.Revision);
-            cmd.BuildRayTracingAccelerationStructure(_rtas);
-            EnsureMaterialCache();
+            cmd.SetGlobalInteger(_splitGeometryMask, _batches.SplitGeometryMask);
 
             if (_resources.Asset.PathTracingSettings.IsEmissiveSurfelNee && state.IsValid == false)
             {
                 ResetEmissiveSurfels(cmd);
             }
 
-            _sceneUploader.BuildLightsFromCullingResults(cullingResults, out GpuLight[] lights, out int analyticAreaLightCount);
+            var lights = _sceneUploader.PrepareLights(cmd, cullingResults, out int analyticAreaLightCount);
             var pointLightConfiguration = 0;
             bool accumulateDlss = useDlssJitter && !dlssSettings.IsDlaaMode && !useRayReconstruction && !debugView &&
                 _resources.DlssStationaryResolve.Compute != null && _resources.DlssMotionResolve.Compute != null;
@@ -414,14 +413,6 @@ namespace LucentPath.Rendering
             }
             state.PointLightConfigurationChanged = state.PointLightConfiguration != pointLightConfiguration;
             state.PointLightConfiguration = pointLightConfiguration;
-
-            _sceneUploader.UploadLights(lights);
-            _distantLightIndices.Build(lights);
-            _distantLightIndices.BindGlobals(cmd);
-
-            LucentPath.Lighting.LightPowerEstimator.PushAnalyticTotalPower(
-                cmd,
-                LucentPath.Lighting.LightPowerEstimator.ComputeAnalyticTotalPower(lights));
 
             SubsurfaceGlobals.PushGlobals(cmd, _resources.Asset.SubsurfaceSettings);
 
@@ -505,9 +496,9 @@ namespace LucentPath.Rendering
             historyEligible &= state.LastEditorInvalidationVersion == editorInvalidationVersion;
 #endif
             bool animatedShading = Application.isPlaying && Time.deltaTime > 0f && _materialTable.HasAnimatedMaterials;
-            bool referenceEligible = historyEligible && !rtasCullingResults.transformsChanged && !animatedShading;
+            bool referenceEligible = historyEligible && !geometryMotion && !animatedShading;
             int referenceSceneSignature = historyEligible
-                ? HashCode.Combine(taaLightConfiguration, _materialTable.Revision, _skyboxBaker.Revision,
+                ? HashCode.Combine(taaLightConfiguration, _materialTable.Revision, _batches.SceneRevision, _skyboxBaker.Revision,
                     RenderSettings.skybox != null, RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor,
                     RenderSettings.ambientGroundColor)
                 : 0;
@@ -780,7 +771,8 @@ namespace LucentPath.Rendering
                     _resources.IsAgxPresentationWarningLogged = true;
                 }
 
-                Blitter.BlitTexture(blitCmd, source, target, _resources.CopyMaterial, PipelineShaderProperties.CompositeCopyPass);
+                int copyPass = isTargetYFlipped ? PipelineShaderProperties.CompositeCopyPass : PipelineShaderProperties.CompositeScaleCopyPass;
+                Blitter.BlitTexture(blitCmd, source, target, _resources.CopyMaterial, copyPass);
             }
 
             if (releaseBloomOutput)
@@ -1249,20 +1241,49 @@ namespace LucentPath.Rendering
             return config;
         }
 
-        private void EnsureMaterialCache()
+        internal bool PrepareRtas(CommandBuffer cmd, Camera camera)
         {
-            var capacity = Mathf.Max(1, _resources.Asset.PathTracingSettings.MaxInstanceCount);
-
-            if (_resources.MaterialCache != null && _resources.MaterialCache.count == capacity)
+            _rtasCullingConfig.lodParameters = new LODParameters
             {
-                return;
+                isOrthographic = camera.orthographic,
+                orthoSize = camera.orthographicSize,
+                cameraPosition = camera.transform.position,
+                fieldOfView = camera.fieldOfView,
+                cameraPixelHeight = camera.pixelHeight
+            };
+
+            bool geometryMotion;
+            using (_rtasUpdate.Auto())
+            {
+                bool ready = _batches.CollectMaterials() && _materialTable.IsReady;
+                for (int i = 0; ready && i < _batches.ChangedMaterials.Count; ++i)
+                    ready = _materialTable.CanRefresh(_batches.ChangedMaterials[i]);
+                if (_batches.TryUpdate(_rtas, _rtasCullingConfig.lodParameters, ready,
+                    out bool build, out geometryMotion))
+                {
+                    _materialTable.Refresh(_batches.ChangedMaterials);
+                    _batches.RefreshVariants();
+                }
+                else
+                {
+                    using var marker = _rtasCull.Auto();
+                    _rtas.ClearInstances();
+                    var results = _rtas.CullInstances(ref _rtasCullingConfig);
+                    geometryMotion |= results.transformsChanged;
+                    _materialTable.Update(results.materialsCRC);
+                    _batches.Apply(_rtas, ref _rtasCullingConfig, _materialTable.Revision, results.materialsCRC, ref geometryMotion);
+                    build = true;
+                }
+
+                if (build)
+                {
+                    cmd.BeginSample(_rtasBuild);
+                    cmd.BuildRayTracingAccelerationStructure(_rtas);
+                    cmd.EndSample(_rtasBuild);
+                }
             }
 
-            _resources.MaterialCache?.Release();
-
-            var stride = sizeof(uint);
-
-            _resources.MaterialCache = new ComputeBuffer(capacity, stride, ComputeBufferType.Structured);
+            return geometryMotion;
         }
 
         private const int EmissiveSurfelCapacity = 262144;
@@ -1354,12 +1375,7 @@ namespace LucentPath.Rendering
                 _resources.SobolMatricesBuffer = null;
             }
 
-            if (_resources.MaterialCache != null)
-            {
-                _resources.MaterialCache.Release();
-
-                _resources.MaterialCache = null;
-            }
+            _standalone.Release();
 
             if (_resources.EmissiveSurfelBuffer != null)
             {
@@ -1394,7 +1410,6 @@ namespace LucentPath.Rendering
             _batches.Dispose();
             _skyboxBaker.Dispose();
             _envImportance.Dispose();
-            _distantLightIndices.Dispose();
             _msLut.Dispose();
         }
     }

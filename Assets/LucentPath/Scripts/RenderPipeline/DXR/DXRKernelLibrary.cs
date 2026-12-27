@@ -547,9 +547,9 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingAccelerationStructure(compute, kernel.Kernel, RayTracingAccelerationStructureProperty, _pipelineResources.RTAS);
             }
 
-            cmd.SetComputeBufferParam(compute, kernel.Kernel, PathStatesProperty, state.PathStateBuffer);
+            cmd.SetComputeBufferParam(compute, kernel.Kernel, PathStatesProperty, _pipelineResources.PathStateBuffer);
             cmd.SetComputeBufferParam(compute, kernel.Kernel, PathFlagsProperty, state.PathFlagsBuffer);
-            cmd.SetComputeBufferParam(compute, kernel.Kernel, PathDistancesProperty, state.PathDistanceBuffer);
+            cmd.SetComputeBufferParam(compute, kernel.Kernel, PathDistancesProperty, _pipelineResources.PathDistanceBuffer);
             cmd.SetComputeBufferParam(compute, kernel.Kernel, RadianceCacheProperty, state.RadianceCacheBuffer);
 
             cmd.SetComputeIntParam(

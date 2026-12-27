@@ -10,7 +10,7 @@ namespace LucentPath.Rendering
     {
         public const int RadianceCacheEntryStride = 66;
         private const int RayPayloadWordCount = 9;
-        private const int DeltaReflectionRecordWordCount = 1 + RayPayloadWordCount;
+        internal const int DeltaReflectionRecordWordCount = 1 + RayPayloadWordCount;
         private const int PathReuseScratchStride = 6 * sizeof(uint);
         private const int PathReuseCellStride = 6 * sizeof(uint);
         internal const int PathReuseCellCount = 1 << 16;
@@ -60,14 +60,12 @@ namespace LucentPath.Rendering
             outputHeight = Mathf.Max(1, outputHeight);
 
             var pixelCount = Mathf.Max(1, width * height);
-            var pathStateStride = Marshal.SizeOf<GpuPathState>();
-            var shadowWorkStride = Marshal.SizeOf<GpuShadowWork>();
             var radianceCacheCapacity = ResolveRadianceCacheSlotCount();
             bool enablePathReuse = PathReuseEnabled();
             var radianceCacheCount = radianceCacheCapacity * RadianceCacheEntryStride;
             state.RadianceCacheCapacity = radianceCacheCapacity;
 
-            bool coreValid = AreCoreResourcesValid(state, width, height, pixelCount, pathStateStride, shadowWorkStride, radianceCacheCount);
+            bool coreValid = AreCoreResourcesValid(state, width, height, pixelCount, radianceCacheCount);
 
             bool dlssValid = allocateDlss == false ||
                 (IsRtHandleValid(state.PreparedDepth, width, height) &&
@@ -76,6 +74,9 @@ namespace LucentPath.Rendering
                 IsRtHandleValid(state.DlssOutput, outputWidth, outputHeight) &&
                 state.OutputWidth == outputWidth &&
                 state.OutputHeight == outputHeight);
+
+            if (!coreValid || _context.HitGBuffer == null)
+                ResizeWavefrontBuffers(state, pixelCount);
 
             if (coreValid && dlssValid)
             {
@@ -369,17 +370,10 @@ namespace LucentPath.Rendering
                 state.DlssOutput = CreateCameraTexture(dlssOutputDesc, $"DXR_DLSSOutput_{outputWidth}x{outputHeight}", FilterMode.Point);
             }
 
-            state.PathStateBuffer = new ComputeBuffer(pixelCount, pathStateStride, ComputeBufferType.Structured);
-            state.ShadowWorkBuffer = new ComputeBuffer(pixelCount, shadowWorkStride, ComputeBufferType.Structured);
-            state.PathDistanceBuffer = new ComputeBuffer(pixelCount, sizeof(float), ComputeBufferType.Structured);
-            state.HitGBuffer = new ComputeBuffer(pixelCount, Marshal.SizeOf<GpuStoredHit>(), ComputeBufferType.Structured);
             EnsurePathReuseBuffer(state, enablePathReuse ? pixelCount : 0);
             state.PathFlagsBuffer = new ComputeBuffer(pixelCount, sizeof(uint), ComputeBufferType.Structured);
             state.ActivePathIndicesBuffer = new ComputeBuffer(pixelCount, sizeof(uint), ComputeBufferType.Structured);
-            state.SimplePathIndicesBuffer = new ComputeBuffer(pixelCount, sizeof(uint), ComputeBufferType.Structured);
-            state.ComplexPathIndicesBuffer = new ComputeBuffer(pixelCount, sizeof(uint), ComputeBufferType.Structured);
             state.BootstrapActiveIndicesBuffer = new ComputeBuffer(pixelCount, sizeof(uint), ComputeBufferType.Structured);
-            state.DeltaReflectionPrimaryHitsBuffer = new ComputeBuffer(checked(pixelCount * DeltaReflectionRecordWordCount), sizeof(uint), ComputeBufferType.Raw);
             state.RadianceCacheBuffer = new ComputeBuffer(radianceCacheCount, sizeof(uint), ComputeBufferType.Structured);
 
             ClearBuffer(state.RadianceCacheBuffer, radianceCacheCount);
@@ -626,6 +620,35 @@ namespace LucentPath.Rendering
                 ReleaseCameraState(_context.CameraStates[cameraId]);
                 _context.CameraStates.Remove(cameraId);
             }
+
+            if (destroyed.Count > 0)
+                ResizeWavefrontBuffers(null, 0);
+        }
+
+        private void ResizeWavefrontBuffers(CameraState resized, int pixelCount)
+        {
+            foreach (var state in _context.CameraStates.Values)
+                if (state != resized)
+                    pixelCount = Mathf.Max(pixelCount, state.Width * state.Height);
+
+            if (_context.HitGBuffer != null && _context.HitGBuffer.count == pixelCount)
+                return;
+
+            ReleaseWavefrontBuffers();
+            if (pixelCount == 0) return;
+
+            _context.PathStateBuffer = new ComputeBuffer(pixelCount, Marshal.SizeOf<GpuPathState>(), ComputeBufferType.Structured);
+            _context.ShadowWorkBuffer = new ComputeBuffer(pixelCount, Marshal.SizeOf<GpuShadowWork>(), ComputeBufferType.Structured);
+            _context.PathDistanceBuffer = new ComputeBuffer(pixelCount, sizeof(float), ComputeBufferType.Structured);
+            _context.HitGBuffer = new ComputeBuffer(pixelCount, Marshal.SizeOf<GpuStoredHit>(), ComputeBufferType.Structured);
+        }
+
+        private void ReleaseWavefrontBuffers()
+        {
+            ReleaseBuffer(ref _context.PathStateBuffer);
+            ReleaseBuffer(ref _context.ShadowWorkBuffer);
+            ReleaseBuffer(ref _context.PathDistanceBuffer);
+            ReleaseBuffer(ref _context.HitGBuffer);
         }
 
         public void Dispose()
@@ -634,6 +657,7 @@ namespace LucentPath.Rendering
                 ReleaseCameraState(state);
 
             _context.CameraStates.Clear();
+            ReleaseWavefrontBuffers();
         }
 
         private void ReleaseCameraState(CameraState state)
@@ -774,7 +798,7 @@ namespace LucentPath.Rendering
             buffer = null;
         }
 
-        private static bool AreCoreResourcesValid(CameraState state, int width, int height, int pixelCount, int pathStateStride, int shadowWorkStride, int radianceCacheCount)
+        private static bool AreCoreResourcesValid(CameraState state, int width, int height, int pixelCount, int radianceCacheCount)
         {
             var guide0Format = GetGuide0Format();
 
@@ -864,28 +888,12 @@ namespace LucentPath.Rendering
                    IsRtHandleValid(state.PrevTransmissionHitDistance, width, height) &&
                    IsRtHandleValid(state.PrimaryRoughness, width, height) &&
                    IsRtHandleValid(state.PrevPrimaryRoughness, width, height) &&
-                   state.PathStateBuffer != null &&
-                   state.PathStateBuffer.count == pixelCount &&
-                   state.PathStateBuffer.stride == pathStateStride &&
-                   state.ShadowWorkBuffer != null &&
-                   state.ShadowWorkBuffer.count == pixelCount &&
-                   state.ShadowWorkBuffer.stride == shadowWorkStride &&
-                   state.PathDistanceBuffer != null &&
-                   state.PathDistanceBuffer.count == pixelCount &&
-                   state.HitGBuffer != null &&
-                   state.HitGBuffer.count == pixelCount &&
                    state.PathFlagsBuffer != null &&
                    state.PathFlagsBuffer.count == pixelCount &&
                    state.ActivePathIndicesBuffer != null &&
                    state.ActivePathIndicesBuffer.count == pixelCount &&
-                   state.SimplePathIndicesBuffer != null &&
-                   state.SimplePathIndicesBuffer.count == pixelCount &&
-                   state.ComplexPathIndicesBuffer != null &&
-                   state.ComplexPathIndicesBuffer.count == pixelCount &&
                    state.BootstrapActiveIndicesBuffer != null &&
                    state.BootstrapActiveIndicesBuffer.count == pixelCount &&
-                   state.DeltaReflectionPrimaryHitsBuffer != null &&
-                   state.DeltaReflectionPrimaryHitsBuffer.count == pixelCount * DeltaReflectionRecordWordCount &&
                    state.DeltaReflectionArgsBuffer != null &&
                    state.RadianceCacheBuffer != null &&
                    state.RadianceCacheBuffer.count == radianceCacheCount &&
@@ -1010,19 +1018,12 @@ namespace LucentPath.Rendering
             ReleaseRtHandle(ref state.PrimaryRoughness);
             ReleaseRtHandle(ref state.PrevPrimaryRoughness);
             ReleaseBuffer(ref state.AdaptiveSamples);
-            ReleaseBuffer(ref state.PathStateBuffer);
-            ReleaseBuffer(ref state.ShadowWorkBuffer);
-            ReleaseBuffer(ref state.PathDistanceBuffer);
-            ReleaseBuffer(ref state.HitGBuffer);
             ReleaseBuffer(ref state.PathReuseScratch);
             ReleaseBuffer(ref state.PathReuseCells);
             state.WasPathReuseActive = false;
             ReleaseBuffer(ref state.PathFlagsBuffer);
             ReleaseBuffer(ref state.ActivePathIndicesBuffer);
-            ReleaseBuffer(ref state.SimplePathIndicesBuffer);
-            ReleaseBuffer(ref state.ComplexPathIndicesBuffer);
             ReleaseBuffer(ref state.BootstrapActiveIndicesBuffer);
-            ReleaseBuffer(ref state.DeltaReflectionPrimaryHitsBuffer);
             ReleaseBuffer(ref state.RadianceCacheBuffer);
 
             state.ShadowReplayArgsBuffer?.Release();

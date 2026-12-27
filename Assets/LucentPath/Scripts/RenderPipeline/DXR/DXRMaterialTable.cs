@@ -6,15 +6,12 @@ namespace LucentPath.Rendering
 {
     internal class DXRMaterialTable
     {
-        private readonly Dictionary<EntityId, (uint Crc, bool Animated)> _materialCrcs = new();
-        private readonly List<Material> _materials = new();
         private ComputeBuffer _tableBuffer;
         private readonly AtlasSet _baseAtlas = new("_LucentBaseAtlas", true);
         private readonly AtlasSet _materialMapAtlas = new("_LucentMaterialMapAtlas", false);
         private readonly AtlasSet _emissionAtlas = new("_LucentEmissionAtlas", true);
-        private GpuMaterialRow[] _rows;
+        private GpuMaterialRow[] _rows = { BuildDefaultRow() };
 
-        private bool _isDirty;
         public int Revision { get; private set; }
         public bool HasAnimatedMaterials { get; private set; }
 
@@ -37,113 +34,209 @@ namespace LucentPath.Rendering
         private const string _subsurfaceMapProperty = "_OpenPbrSubsurfaceMap";
         private const string _metallicRoughnessMapProperty = "_MetallicRoughnessMap";
 
+        private sealed class Slot
+        {
+            public Material Material;
+            public Shader Shader;
+            public int Queue;
+            public int Crc;
+            public bool Animated;
+            public Texture Base, Map, Emission, Subsurface;
+        }
+
+        private readonly Dictionary<EntityId, int> _indices = new();
+        private readonly List<Slot> _slots = new();
+        private readonly List<EntityId> _removed = new();
+        private readonly Stack<int> _free = new();
+        private readonly HashSet<EntityId> _active = new();
+        private readonly List<int> _dirty = new();
+        private int _animatedCount;
+        private bool _layersChanged;
+
+        public bool CanRefresh(Material material)
+        {
+            if (!_indices.TryGetValue(material.GetEntityId(), out int index)) return false;
+            var slot = _slots[index];
+            return slot.Material == material && slot.Shader == material.shader && slot.Queue == material.renderQueue;
+        }
+
         public void Update(RayTracingInstanceMaterialCRC[] materialsCrc)
         {
-            _isDirty = _materials.Count == 0 || !_baseAtlas.IsReady || !_materialMapAtlas.IsReady || !_emissionAtlas.IsReady;
+            _active.Clear();
+            if (materialsCrc != null)
+                foreach (var entry in materialsCrc)
+                    _active.Add(entry.entityId);
+            _animatedCount = 0;
+            foreach (var pair in _indices)
+                if (!_active.Contains(pair.Key) || !_slots[pair.Value].Material)
+                    _removed.Add(pair.Key);
+            foreach (var id in _removed)
+            {
+                int index = _indices[id];
+                _indices.Remove(id);
+                _slots[index] = null;
+                _rows[index] = BuildDefaultRow();
+                _free.Push(index);
+                _layersChanged = true;
+                _dirty.Add(index);
+            }
+            _removed.Clear();
 
-            HasAnimatedMaterials = false;
             if (materialsCrc != null)
             {
-                for (var i = 0; i < materialsCrc.Length; i++)
+                foreach (var entry in materialsCrc)
                 {
-                    var entry = materialsCrc[i];
-
-                    if (_materialCrcs.TryGetValue(entry.entityId, out var cached) && cached.Crc == (uint)entry.crc)
+                    if (!_active.Remove(entry.entityId)) continue;
+                    if (!_indices.TryGetValue(entry.entityId, out int index))
                     {
-                        HasAnimatedMaterials |= cached.Animated;
-                        continue;
+                        if (Resources.EntityIdToObject(entry.entityId) is not Material material) continue;
+                        index = _free.Count > 0 ? _free.Pop() : _slots.Count;
+                        if (index >= 4096)
+                            throw new System.InvalidOperationException("LucentPath DXR supports 4096 material slots.");
+                        if (index == _slots.Count) _slots.Add(null);
+                        _slots[index] = new Slot { Material = material };
+                        _indices.Add(entry.entityId, index);
+                        if (_rows.Length <= index)
+                            System.Array.Resize(ref _rows, Mathf.NextPowerOfTwo(index + 1));
                     }
-
-                    var material = Resources.EntityIdToObject(entry.entityId) as Material;
-
-                    if (material == null)
-                    {
-                        continue;
-                    }
-
-                    bool animated = string.Equals(material.GetTag("LucentAnimated", false), "True", System.StringComparison.OrdinalIgnoreCase);
-                    _materialCrcs[entry.entityId] = ((uint)entry.crc, animated);
-                    HasAnimatedMaterials |= animated;
-                    if (_materials.Contains(material) == false)
-                    {
-                        _materials.Add(material);
-                    }
-
-                    _isDirty = true;
+                    var slot = _slots[index];
+                    if (!slot.Shader || slot.Crc != slot.Material.ComputeCRC() || slot.Shader != slot.Material.shader ||
+                        slot.Queue != slot.Material.renderQueue)
+                        UpdateRow(index);
+                    if (slot.Animated) ++_animatedCount;
                 }
             }
+            Flush();
+        }
 
-            if (_isDirty)
+        public void Refresh(IReadOnlyList<Material> changes)
+        {
+            foreach (var material in changes)
             {
-                Rebuild();
-                Revision = unchecked(Revision + 1);
+                int index = _indices[material.GetEntityId()];
+                var slot = _slots[index];
+                if (slot.Crc == material.ComputeCRC()) continue;
+                if (slot.Animated) --_animatedCount;
+                UpdateRow(index);
+                if (slot.Animated) ++_animatedCount;
             }
+            Flush();
+        }
 
+        private static Texture Source(Material material, string name)
+        {
+            var property = ResolveProperty(material, name);
+            return property == null ? null : material.GetTexture(property);
+        }
+
+        private void UpdateRow(int index)
+        {
+            var slot = _slots[index];
+            var material = slot.Material;
+            if (material.GetInteger(_lucentMaterialIndexProperty) != index)
+                material.SetInteger(_lucentMaterialIndexProperty, index);
+            slot.Shader = material.shader;
+            slot.Queue = material.renderQueue;
+            slot.Crc = material.ComputeCRC();
+            slot.Animated = string.Equals(material.GetTag("LucentAnimated", false), "True", System.StringComparison.OrdinalIgnoreCase);
+            var previous = _rows[index];
+            var row = BuildRow(material, previous.LayerBase, previous.LayerMaterialMap, previous.LayerEmission);
+            row.LayerSubsurface = previous.LayerSubsurface;
+            var albedo = Source(material, _baseMapProperty);
+            var map = Source(material, _metallicRoughnessMapProperty);
+            var emission = Source(material, _emissionMapProperty);
+            var subsurface = row.SubsurfaceColorWeight.w > 0f ? Source(material, _subsurfaceMapProperty) : null;
+            _layersChanged |= !ReferenceEquals(slot.Base, albedo) || !ReferenceEquals(slot.Map, map) ||
+                              !ReferenceEquals(slot.Emission, emission) || !ReferenceEquals(slot.Subsurface, subsurface);
+            slot.Base = albedo;
+            slot.Map = map;
+            slot.Emission = emission;
+            slot.Subsurface = subsurface;
+            _rows[index] = row;
+            _dirty.Add(index);
+        }
+
+        private void AssignLayers()
+        {
+            _baseAtlas.Begin();
+            _materialMapAtlas.Begin();
+            _emissionAtlas.Begin();
+            foreach (var slot in _slots)
+            {
+                if (slot == null) continue;
+                _baseAtlas.Register(slot.Base);
+                _baseAtlas.Register(slot.Subsurface);
+                _materialMapAtlas.Register(slot.Map);
+                _emissionAtlas.Register(slot.Emission);
+            }
+            _baseAtlas.PreserveLayers();
+            _materialMapAtlas.PreserveLayers();
+            _emissionAtlas.PreserveLayers();
+            for (int i = 0; i < _slots.Count; ++i)
+            {
+                var slot = _slots[i];
+                if (slot == null) continue;
+                ref var row = ref _rows[i];
+                uint albedo = _baseAtlas.ResolveLayer(slot.Base);
+                uint map = _materialMapAtlas.ResolveLayer(slot.Map);
+                uint emission = _emissionAtlas.ResolveLayer(slot.Emission);
+                uint subsurface = _baseAtlas.ResolveLayer(slot.Subsurface);
+                if (row.LayerBase == albedo && row.LayerMaterialMap == map &&
+                    row.LayerEmission == emission && row.LayerSubsurface == subsurface) continue;
+                row.LayerBase = albedo;
+                row.LayerMaterialMap = map;
+                row.LayerEmission = emission;
+                row.LayerSubsurface = subsurface;
+                _dirty.Add(i);
+            }
+            _layersChanged = false;
+        }
+
+        private void Flush()
+        {
+            HasAnimatedMaterials = _animatedCount > 0;
+            if (_layersChanged) AssignLayers();
+            bool texturesChanged = _baseAtlas.Build() | _materialMapAtlas.Build() | _emissionAtlas.Build();
+            int count = Mathf.Max(1, _slots.Count);
+            if (_tableBuffer == null || !_tableBuffer.IsValid() || _tableBuffer.count < count)
+            {
+                _tableBuffer?.Release();
+                _tableBuffer = new ComputeBuffer(_rows.Length, System.Runtime.InteropServices.Marshal.SizeOf<GpuMaterialRow>(),
+                    ComputeBufferType.Structured);
+                _tableBuffer.SetData(_rows, 0, 0, count);
+            }
+            else if (_dirty.Count > 0)
+            {
+                _dirty.Sort();
+                int start = _dirty[0], end = start;
+                for (int i = 1; i < _dirty.Count; ++i)
+                {
+                    int next = _dirty[i];
+                    if (next > end + 1)
+                    {
+                        _tableBuffer.SetData(_rows, start, start, end - start + 1);
+                        start = next;
+                    }
+                    end = next;
+                }
+                _tableBuffer.SetData(_rows, start, start, end - start + 1);
+            }
+            if (_dirty.Count > 0 || texturesChanged) Revision = unchecked(Revision + 1);
+            _dirty.Clear();
             Bind();
         }
 
         public void Dispose()
         {
             _tableBuffer?.Release();
-
             _tableBuffer = null;
-
             _baseAtlas.Dispose();
             _materialMapAtlas.Dispose();
             _emissionAtlas.Dispose();
-            _materialCrcs.Clear();
-            _materials.Clear();
-        }
-
-        private void Rebuild()
-        {
-            _materials.RemoveAll(m => m == null);
-
-            var count = Mathf.Max(_materials.Count, 1);
-
-            _rows = new GpuMaterialRow[count];
-
-            _baseAtlas.Begin();
-            _materialMapAtlas.Begin();
-            _emissionAtlas.Begin();
-
-            for (var i = 0; i < _materials.Count; i++)
-            {
-                var material = _materials[i];
-
-                material.SetInteger(_lucentMaterialIndexProperty, i);
-
-                _rows[i] = BuildRow(
-                    material,
-                    _baseAtlas.ResolveLayer(material, _baseMapProperty),
-                    _materialMapAtlas.ResolveLayer(material, _metallicRoughnessMapProperty),
-                    _emissionAtlas.ResolveLayer(material, _emissionMapProperty));
-                if (_rows[i].SubsurfaceColorWeight.w > 0f)
-                    _rows[i].LayerSubsurface = _baseAtlas.ResolveLayer(material, _subsurfaceMapProperty);
-            }
-
-            if (_materials.Count == 0)
-            {
-                _rows[0] = BuildDefaultRow();
-            }
-
-            if (_tableBuffer == null || _tableBuffer.count < count)
-            {
-                _tableBuffer?.Release();
-
-                _tableBuffer = new ComputeBuffer(
-                    count,
-                    System.Runtime.InteropServices.Marshal.SizeOf<GpuMaterialRow>(),
-                    ComputeBufferType.Structured);
-            }
-
-            _tableBuffer.SetData(_rows, 0, 0, count);
-
-            _baseAtlas.Build();
-            _materialMapAtlas.Build();
-            _emissionAtlas.Build();
-
-            _isDirty = false;
+            _indices.Clear();
+            _slots.Clear();
+            _active.Clear();
+            _free.Clear();
         }
 
         private sealed class AtlasSet
@@ -193,35 +286,52 @@ namespace LucentPath.Rendering
                     bucket.Textures.Clear();
             }
 
-            public uint ResolveLayer(Material material, string property)
-            {
-                property = ResolveProperty(material, property);
-                if (property == null)
-                    return 0u;
+            public uint ResolveLayer(Texture texture) => texture ? _layers[texture] : 0u;
 
-                var texture = material.GetTexture(property);
-                if (texture == null)
-                    return 0u;
-                if (_layers.TryGetValue(texture, out var layer))
-                    return layer;
+            public void Register(Texture texture)
+            {
+                if (!texture || _layers.ContainsKey(texture)) return;
 
                 var size = Mathf.Max(texture.width, texture.height);
                 var index = size <= 512 ? 0 : size <= 1024 ? 1 : size <= 2048 ? 2 : 3;
                 var textures = _buckets[index].Textures;
-                layer = ((uint)textures.Count << 2 | (uint)index) + 1u;
+                uint layer = ((uint)textures.Count << 2 | (uint)index) + 1u;
                 textures.Add(texture);
                 _layers.Add(texture, layer);
-                return layer;
             }
 
-            public void Build()
+            public void PreserveLayers()
             {
+                for (int bucketIndex = 0; bucketIndex < _buckets.Length; ++bucketIndex)
+                {
+                    var bucket = _buckets[bucketIndex];
+                    int count = Mathf.Min(bucket.Sources.Count, bucket.Textures.Count);
+                    for (int i = 0; i < count; ++i)
+                    {
+                        var texture = bucket.Sources[i].Item1;
+                        if (!texture || !_layers.TryGetValue(texture, out uint layer)) continue;
+                        if (((layer - 1) & 3u) != (uint)bucketIndex) continue;
+                        int position = (int)((layer - 1) >> 2);
+                        if (position == i) continue;
+                        var displaced = bucket.Textures[i];
+                        bucket.Textures[position] = displaced;
+                        bucket.Textures[i] = texture;
+                        _layers[displaced] = layer;
+                        _layers[texture] = ((uint)i << 2 | (uint)bucketIndex) + 1u;
+                    }
+                }
+            }
+
+            public bool Build()
+            {
+                bool changed = false;
                 for (var i = 0; i < _buckets.Length; ++i)
                 {
                     var bucket = _buckets[i];
-                    BuildAtlas(ref bucket.Atlas, bucket.Textures, _srgb, bucket.Sources);
+                    changed |= BuildAtlas(ref bucket.Atlas, bucket.Textures, _srgb, bucket.Sources);
                     _logSizes[i] = Mathf.Log(bucket.Atlas.width, 2f);
                 }
+                return changed;
             }
 
             public void Bind()
@@ -585,20 +695,19 @@ namespace LucentPath.Rendering
             return row;
         }
 
-        private static void BuildAtlas(ref RenderTexture atlas, List<Texture> textures, bool srgb, List<(Texture, uint)> sources)
+        private static bool BuildAtlas(ref RenderTexture atlas, List<Texture> textures, bool srgb, List<(Texture, uint)> sources)
         {
             bool changed = sources.Count != textures.Count;
-            var size = AtlasMinSize;
-
-            for (var j = 0; j < textures.Count; j++)
+            for (var j = 0; !changed && j < textures.Count; j++)
             {
                 var texture = textures[j];
-                if (!changed && (sources[j].Item1 != texture || sources[j].Item2 != texture.updateCount))
-                    changed = true;
-
-                size = Mathf.Max(size, Mathf.Max(texture.width, texture.height));
+                if (!texture) texture = Texture2D.whiteTexture;
+                changed = !ReferenceEquals(sources[j].Item1, texture) || sources[j].Item2 != texture.updateCount;
             }
-
+            if (!changed && atlas && atlas.IsCreated()) return false;
+            var size = AtlasMinSize;
+            foreach (var texture in textures)
+                if (texture) size = Mathf.Max(size, Mathf.Max(texture.width, texture.height));
             size = Mathf.Min(size, AtlasMaxSize);
 
             var depth = Mathf.Max(1, textures.Count);
@@ -611,8 +720,7 @@ namespace LucentPath.Rendering
                 atlas = null;
             }
 
-            if (!changed && atlas != null && atlas.IsCreated())
-                return;
+            bool recreate = atlas == null || !atlas.IsCreated();
 
             if (atlas == null)
             {
@@ -638,7 +746,7 @@ namespace LucentPath.Rendering
             if (!atlas.IsCreated())
                 atlas.Create();
 
-            sources.Clear();
+            if (recreate || sources.Count != textures.Count) sources.Clear();
             var cmd = CommandBufferPool.Get("LucentPath Material Atlas");
 
             if (textures.Count == 0)
@@ -646,24 +754,30 @@ namespace LucentPath.Rendering
 
             for (var i = 0; i < textures.Count; i++)
             {
-                sources.Add((textures[i], textures[i].updateCount));
-                cmd.Blit(textures[i], atlas, Vector2.one, Vector2.zero, 0, i);
+                var texture = textures[i] ? textures[i] : Texture2D.whiteTexture;
+                var source = (texture, texture.updateCount);
+                if (i == sources.Count) sources.Add(source);
+                else
+                {
+                    if (sources[i].Item1 == texture && sources[i].Item2 == source.updateCount) continue;
+                    sources[i] = source;
+                }
+                cmd.Blit(texture, atlas, Vector2.one, Vector2.zero, 0, i);
             }
 
             cmd.GenerateMips(atlas);
             Graphics.ExecuteCommandBuffer(cmd);
             CommandBufferPool.Release(cmd);
+            return true;
         }
+
+        public bool IsReady => _tableBuffer != null && _tableBuffer.IsValid() &&
+            _baseAtlas.IsReady && _materialMapAtlas.IsReady && _emissionAtlas.IsReady;
 
         private void Bind()
         {
-            if (_tableBuffer == null)
-            {
-                Rebuild();
-            }
-
             Shader.SetGlobalBuffer(_lucentMaterialTableProperty, _tableBuffer);
-            Shader.SetGlobalInt(_lucentMaterialTableCountProperty, Mathf.Max(_materials.Count, 1));
+            Shader.SetGlobalInt(_lucentMaterialTableCountProperty, Mathf.Max(_slots.Count, 1));
 
             _baseAtlas.Bind();
             _materialMapAtlas.Bind();

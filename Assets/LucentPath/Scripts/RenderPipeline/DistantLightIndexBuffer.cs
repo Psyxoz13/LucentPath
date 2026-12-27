@@ -10,15 +10,15 @@ namespace LucentPath.Rendering
 
         private int _distantLightCount;
 
-        public void Build(GpuLight[] lights)
+        public void Build(System.ReadOnlySpan<GpuLight> lights)
         {
-            int count = lights != null ? lights.Length : 0;
+            int count = lights.Length;
 
             EnsureCapacity(count);
 
             _distantLightCount = CollectDistantLightIndices(lights, _indices);
 
-            _indexBuffer.SetData(_indices);
+            _indexBuffer.SetData(_indices, 0, 0, Mathf.Max(1, _distantLightCount));
         }
 
         public void BindGlobals(CommandBuffer cmd)
@@ -44,9 +44,9 @@ namespace LucentPath.Rendering
             _indexBuffer = null;
         }
 
-        internal static int CollectDistantLightIndices(GpuLight[] lights, uint[] indices)
+        internal static int CollectDistantLightIndices(System.ReadOnlySpan<GpuLight> lights, uint[] indices)
         {
-            int count = lights != null ? lights.Length : 0;
+            int count = lights.Length;
 
             if (indices == null || indices.Length < Mathf.Max(count, 1))
             {
@@ -79,14 +79,14 @@ namespace LucentPath.Rendering
 
         private void EnsureCapacity(int lightCount)
         {
-            int count = Mathf.Max(lightCount, 1);
+            int count = Mathf.NextPowerOfTwo(Mathf.Max(lightCount, 1));
 
-            if (_indices == null || _indices.Length != count)
+            if (_indices == null || _indices.Length < count)
             {
                 _indices = new uint[count];
             }
 
-            if (_indexBuffer != null && _indexBuffer.count == count)
+            if (_indexBuffer != null && _indexBuffer.count >= count)
             {
                 return;
             }

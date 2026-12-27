@@ -395,7 +395,7 @@ bool TraceSystemShadowHit(uint2 pixel, Ray shadowRay, bool writeShadowGuide)
         float currentDepth = GetSystemShadowHistoryViewDepth(hitPosition);
         float2 currentUv = RemoveCameraJitterFromUv((float2(pixel) + 0.5) / float2(_Width, _Height));
         float2 prevUv = ProjectSystemShadowHistoryWorldToUv(hitPosition);
-        uint instanceId = rayQuery.CommittedInstanceID();
+        uint instanceId = LucentRendererId(rayQuery.CommittedInstanceID());
 
         _ShadowGuide0[pixel] = float4(-rayDesc.Direction, currentDepth);
         _ShadowGuide1[pixel] = float4(currentUv - prevUv, (float)instanceId, 0.0);
@@ -609,8 +609,9 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return 1.0;
 
-    uint instanceId = query.CommittedInstanceID();
-    uint geometry = query.CommittedGeometryIndex();
+    uint rawId = query.CommittedInstanceID();
+    uint instanceId = LucentRendererId(rawId);
+    uint geometry = LucentGeometryIndex(rawId, query.CommittedGeometryIndex());
     uint slot = _LucentMaterialCacheSlot(instanceId, geometry, _MaterialCacheCapacity);
     if (instanceId > 0xFFFFFu || geometry > 0xFFu || _MaterialCache[slot] != LucentOpaqueBlockerKey(instanceId, geometry))
     {
@@ -1021,7 +1022,7 @@ bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out f
 #endif
     if (rayQuery.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
-    instanceId = rayQuery.CommittedInstanceID();
+    instanceId = LucentRendererId(rayQuery.CommittedInstanceID());
     hitT = rayQuery.CommittedRayT();
     return true;
 }

@@ -4,7 +4,6 @@ using UnityEditor;
 using UnityEditor.Rendering;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Editor.Volume
 {
@@ -41,7 +40,7 @@ namespace LucentPath.Editor.Volume
             var renderer = FindRenderer();
             if (renderer == null)
             {
-                EditorGUILayout.HelpBox("Select a LucentPath renderer as the default renderer in the active URP asset.", MessageType.Info);
+                EditorGUILayout.HelpBox("Assign renderer settings to the active LucentPath pipeline asset.", MessageType.Info);
                 return;
             }
 
@@ -55,30 +54,8 @@ namespace LucentPath.Editor.Volume
 
         protected virtual void DrawSceneOverride() => base.OnInspectorGUI();
 
-        private static LucentPathRendererData FindRenderer()
-        {
-            if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset urp)
-                return null;
-
-            using var pipeline = new SerializedObject(urp);
-            var renderers = urp.rendererDataList;
-            var defaultIndex = pipeline.FindProperty("m_DefaultRendererIndex").intValue;
-            if (defaultIndex >= 0 && defaultIndex < renderers.Length && renderers[defaultIndex] is LucentPathRendererData defaultRenderer)
-                return defaultRenderer;
-
-            LucentPathRendererData result = null;
-            foreach (var renderer in renderers)
-            {
-                if (renderer is not LucentPathRendererData lucentPath || lucentPath == result)
-                    continue;
-
-                if (result != null)
-                    return null;
-
-                result = lucentPath;
-            }
-            return result;
-        }
+        private static LucentPathRendererData FindRenderer() =>
+            (GraphicsSettings.currentRenderPipeline as LucentPathPipelineAsset)?.Renderer;
     }
 
     [CustomEditor(typeof(LucentSamplingVolume))]

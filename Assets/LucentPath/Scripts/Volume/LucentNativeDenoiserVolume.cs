@@ -1,12 +1,11 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
     [Serializable, VolumeComponentMenu("LucentPath/Native Denoiser")]
-    [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
+    [SupportedOnRenderPipeline(typeof(LucentPathPipelineAsset))]
     public sealed class LucentNativeDenoiserVolume : VolumeComponent
     {
         [Tooltip("Late spatial passes for the surface signal, after the fixed history feedback pass.")]

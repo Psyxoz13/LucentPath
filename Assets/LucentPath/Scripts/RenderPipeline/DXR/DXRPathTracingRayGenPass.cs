@@ -198,18 +198,18 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingAccelerationStructure(shader, "_RayTracingAccelerationStructure", _resources.RTAS);
                 cmd.SetRayTracingBufferParam(shader, "_Lights", _resources.LightBuffer);
                 cmd.SetRayTracingBufferParam(shader, "_SobolMatricesBuffer", _resources.SobolMatricesBuffer);
-                cmd.SetRayTracingBufferParam(shader, "_PathStates", state.PathStateBuffer);
+                cmd.SetRayTracingBufferParam(shader, "_PathStates", _resources.PathStateBuffer);
                 cmd.SetRayTracingBufferParam(shader, PathFlagsProperty, state.PathFlagsBuffer);
-                cmd.SetRayTracingBufferParam(shader, HitGBufferProperty, state.HitGBuffer);
+                cmd.SetRayTracingBufferParam(shader, HitGBufferProperty, _resources.HitGBuffer);
                 cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
-                cmd.SetRayTracingBufferParam(shader, _shadowWork, state.ShadowWorkBuffer);
-                cmd.SetRayTracingBufferParam(shader, DeltaReflectionPrimaryHitsProperty, state.DeltaReflectionPrimaryHitsBuffer);
+                cmd.SetRayTracingBufferParam(shader, _shadowWork, _resources.ShadowWorkBuffer);
+                cmd.SetRayTracingBufferParam(shader, DeltaReflectionPrimaryHitsProperty, _resources.Scratch.DeltaReflectionPrimaryHitsBuffer);
                 cmd.SetRayTracingBufferParam(shader, DeltaReflectionArgsProperty, state.DeltaReflectionArgsBuffer);
 
-                if (_resources.MaterialCache != null)
+                if (_resources.Scratch.MaterialCache != null)
                 {
-                    cmd.SetRayTracingBufferParam(shader, MaterialCacheProperty, _resources.MaterialCache);
-                    cmd.SetRayTracingIntParam(shader, MaterialCacheCapacityProperty, _resources.MaterialCache.count);
+                    cmd.SetRayTracingBufferParam(shader, MaterialCacheProperty, _resources.Scratch.MaterialCache);
+                    cmd.SetRayTracingIntParam(shader, MaterialCacheCapacityProperty, _resources.Scratch.MaterialCache.count);
                 }
 
                 if (_resources.EmissiveSurfelBuffer != null && _resources.EmissiveSurfelCounter != null && _resources.EmissiveSurfelOccupancy != null)
@@ -220,7 +220,7 @@ namespace LucentPath.Rendering
                     cmd.SetRayTracingIntParam(shader, "_EmissiveSurfelCapacity", _resources.EmissiveSurfelBuffer.count);
                 }
 
-                cmd.SetRayTracingBufferParam(shader, "_PathDistances", state.PathDistanceBuffer);
+                cmd.SetRayTracingBufferParam(shader, "_PathDistances", _resources.PathDistanceBuffer);
 
                 if (state.RadianceCacheBuffer != null)
                 {
@@ -365,12 +365,15 @@ namespace LucentPath.Rendering
                     var nee = _resources.ShadeNee;
                     if (compactActive)
                     {
-                        var clear = _resources.ClearShadowKeys;
-                        var cache = _resources.MaterialCache;
-                        cmd.SetComputeBufferParam(clear.Compute, clear.Kernel, MaterialCacheProperty, cache);
-                        cmd.SetComputeIntParam(clear.Compute, MaterialCacheCapacityProperty, cache.count);
-                        DXRKernelLibrary.DispatchCompute(cmd, clear, Mathf.Min(65535, (cache.count - 1) / 256 + 1), 1);
-                        cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, _shadowWork, state.ShadowWorkBuffer);
+                        if (!_resources.Scratch.KeysCleared)
+                        {
+                            var clear = _resources.ClearShadowKeys;
+                            var cache = _resources.Scratch.MaterialCache;
+                            cmd.SetComputeBufferParam(clear.Compute, clear.Kernel, MaterialCacheProperty, cache);
+                            cmd.SetComputeIntParam(clear.Compute, MaterialCacheCapacityProperty, cache.count);
+                            DXRKernelLibrary.DispatchCompute(cmd, clear, Mathf.Min(65535, (cache.count - 1) / 256 + 1), 1);
+                        }
+                        cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, _shadowWork, _resources.ShadowWorkBuffer);
                         cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, _shadowReplayArgs, state.ShadowReplayArgsBuffer);
                     }
                     var waveNee = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_WAVE_ENVIRONMENT");
@@ -382,13 +385,13 @@ namespace LucentPath.Rendering
                     _kernels.BindPathTracingResources(cmd, state, _resources.ShadeAdvance);
                     cmd.SetComputeIntParam(_resources.ShadeAdvance.Compute, PathReusePairDistanceProperty, pathReuseActive ? PathReusePairDistance : 0);
                     cmd.SetComputeIntParam(_resources.ShadeNee.Compute, ShadeDispatchStrideProperty, shadeDispatchStride);
-                    cmd.SetComputeBufferParam(_resources.ShadeNee.Compute, _resources.ShadeNee.Kernel, HitGBufferProperty, state.HitGBuffer);
-                    cmd.SetComputeBufferParam(_resources.ShadeAdvance.Compute, _resources.ShadeAdvance.Kernel, HitGBufferProperty, state.HitGBuffer);
+                    cmd.SetComputeBufferParam(_resources.ShadeNee.Compute, _resources.ShadeNee.Kernel, HitGBufferProperty, _resources.HitGBuffer);
+                    cmd.SetComputeBufferParam(_resources.ShadeAdvance.Compute, _resources.ShadeAdvance.Kernel, HitGBufferProperty, _resources.HitGBuffer);
 
                     if (compactActive)
                     {
-                        cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, MaterialCacheProperty, _resources.MaterialCache);
-                        cmd.SetComputeIntParam(nee.Compute, MaterialCacheCapacityProperty, _resources.MaterialCache.count);
+                        cmd.SetComputeBufferParam(nee.Compute, nee.Kernel, MaterialCacheProperty, _resources.Scratch.MaterialCache);
+                        cmd.SetComputeIntParam(nee.Compute, MaterialCacheCapacityProperty, _resources.Scratch.MaterialCache.count);
                     }
                 }
 
@@ -416,15 +419,15 @@ namespace LucentPath.Rendering
                         _resources.CompactPaths.Compute,
                         _resources.CompactPaths.Kernel,
                         SimplePathIndicesProperty,
-                        state.SimplePathIndicesBuffer);
+                        _resources.Scratch.SimplePathIndicesBuffer);
 
                     cmd.SetComputeBufferParam(
                         _resources.CompactPaths.Compute,
                         _resources.CompactPaths.Kernel,
                         ComplexPathIndicesProperty,
-                        state.ComplexPathIndicesBuffer);
+                        _resources.Scratch.ComplexPathIndicesBuffer);
 
-                    cmd.SetComputeBufferParam(_resources.CompactPaths.Compute, _resources.CompactPaths.Kernel, HitGBufferProperty, state.HitGBuffer);
+                    cmd.SetComputeBufferParam(_resources.CompactPaths.Compute, _resources.CompactPaths.Kernel, HitGBufferProperty, _resources.HitGBuffer);
 
                     cmd.SetComputeBufferParam(
                         _resources.CompactPaths.Compute,
@@ -432,6 +435,8 @@ namespace LucentPath.Rendering
                         DispatchArgsProperty,
                         state.DispatchArgsBuffer);
 
+                    cmd.SetComputeBufferParam(_resources.BuildShadeArgs.Compute, _resources.BuildShadeArgs.Kernel,
+                        _shadowReplayArgs, state.ShadowReplayArgsBuffer);
                     cmd.SetComputeBufferParam(
                         _resources.BuildShadeArgs.Compute,
                         _resources.BuildShadeArgs.Kernel,
@@ -658,7 +663,7 @@ namespace LucentPath.Rendering
             cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, PathReuseScratchProperty, state.PathReuseScratch);
             cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, PathReuseCellsProperty, state.PathReuseCells);
             cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, PathFlagsProperty, state.PathFlagsBuffer);
-            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, HitGBufferProperty, state.HitGBuffer);
+            cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, HitGBufferProperty, _resources.HitGBuffer);
             cmd.SetComputeTextureParam(begin.Compute, begin.Kernel, PathReuseSurfaceSumProperty, state.FrameSurfaceSignalSum.nameID);
             cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
             cmd.SetComputeBufferParam(begin.Compute, begin.Kernel, DispatchArgsProperty, state.DispatchArgsBuffer);
@@ -772,10 +777,10 @@ namespace LucentPath.Rendering
             cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, PathFlagsProperty, state.PathFlagsBuffer);
             cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, DispatchArgsProperty, state.DispatchArgsBuffer);
             cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
-            cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, SimplePathIndicesProperty, state.SimplePathIndicesBuffer);
+            cmd.SetComputeBufferParam(survivors.Compute, survivors.Kernel, SimplePathIndicesProperty, _resources.Scratch.SimplePathIndicesBuffer);
             DXRKernelLibrary.DispatchCompute(cmd, survivors, groupsX, groupsY);
 
-            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.SimplePathIndicesBuffer);
+            cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, _resources.Scratch.SimplePathIndicesBuffer);
             cmd.DispatchRays(shader, "RayGenMain", state.DispatchArgsBuffer, SurvivingPathArgsOffset);
             cmd.SetRayTracingBufferParam(shader, ActivePathIndicesProperty, state.ActivePathIndicesBuffer);
         }
@@ -809,11 +814,10 @@ namespace LucentPath.Rendering
             else
             {
                 var nee = _resources.ShadeNee;
-                cmd.SetBufferData(state.ShadowReplayArgsBuffer, _emptyRayDispatch);
                 cmd.EnableShaderKeyword("LUCENT_SHADE_SIMPLE");
-                DispatchShadeBucket(cmd, state, nee, state.SimplePathIndicesBuffer, 3, 11, 32);
+                DispatchShadeBucket(cmd, state, nee, _resources.Scratch.SimplePathIndicesBuffer, 3, 11, 32);
                 cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
-                DispatchShadeBucket(cmd, state, nee, state.ComplexPathIndicesBuffer, 4, 15, 48);
+                DispatchShadeBucket(cmd, state, nee, _resources.Scratch.ComplexPathIndicesBuffer, 4, 15, 48);
 
                 cmd.BeginSample(_coverageMarker);
                 cmd.DispatchRays(shader, "RayGenCoverageLighting", state.ShadowReplayArgsBuffer, 0);
@@ -821,12 +825,12 @@ namespace LucentPath.Rendering
             }
 
             cmd.EnableShaderKeyword("LUCENT_SHADE_SIMPLE");
-            DispatchShadeBucket(cmd, state, advance, state.SimplePathIndicesBuffer, 3, 11, 32);
+            DispatchShadeBucket(cmd, state, advance, _resources.Scratch.SimplePathIndicesBuffer, 3, 11, 32);
             cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
-            DispatchShadeBucket(cmd, state, advance, state.ComplexPathIndicesBuffer, 4, 15, 48);
+            DispatchShadeBucket(cmd, state, advance, _resources.Scratch.ComplexPathIndicesBuffer, 4, 15, 48);
         }
 
-        private static void DispatchShadeBucket(CommandBuffer cmd, CameraState state, ComputeKernel kernel, ComputeBuffer pathIndices, int countIndex, int strideIndex, uint argsOffset)
+        private static void DispatchShadeBucket(CommandBuffer cmd, CameraState state, ComputeKernel kernel, GraphicsBuffer pathIndices, int countIndex, int strideIndex, uint argsOffset)
         {
             cmd.SetComputeIntParam(kernel.Compute, ShadeCountIndexProperty, countIndex);
             cmd.SetComputeIntParam(kernel.Compute, ShadeStrideIndexProperty, strideIndex);

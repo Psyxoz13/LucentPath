@@ -28,6 +28,9 @@
 | --- | --- |
 | Visibility, wavefront scheduling and light transport | [Rendering pipeline](rendering.md#from-a-camera-sample-to-a-pixel) |
 | Temporal accumulation and filtering | [Native reconstruction](rendering.md#5-reconstruct-the-native-image) |
+| Inspect Car GPU timings and marker boundaries | [GPU time by pass](gpu-passes.md) |
+| Inspect shadow work, visibility cost and A/B results | [Shadow replay](shadow-replay.md) |
+| Compare direct DXR on M1 and F0, GPU timings and signal differences | [Direct DXR](direct-dxr.md) |
 | Reproduce the Kitchen benchmark | [Profiling](performance.md#recreate-the-workload) |
 | Build and configure native plugins | [NRD REBLUR](../Native/LucentPathReblur/README.md) · [NVIDIA Streamline](../Native/LucentPathStreamline/README.md) |
 | Project and dependency licensing | [License and third-party notices](licensing.md) |

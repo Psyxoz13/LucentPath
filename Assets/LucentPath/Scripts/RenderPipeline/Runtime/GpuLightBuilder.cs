@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -8,20 +7,20 @@ namespace LucentPath.Rendering
 {
     internal static class GpuLightBuilder
     {
-        private static readonly List<Light> _orderedLights = new(128);
-        private static readonly List<Light> _visibleLights = new(128);
+        private static readonly List<(Light Light, float Weight)> _orderedLights = new(128);
         private static readonly HashSet<EntityId> _acceptedLightIds = new();
 
         private const float DefaultPointSpotRadius = .05f;
 
-        public static void BuildFromCullingResults(CullingResults cullingResults, int maxLights, out GpuLight[] lights, out int analyticAreaLightCount)
+        public static int BuildFromCullingResults(CullingResults cullingResults, int maxLights, ref GpuLight[] lights, out int analyticAreaLightCount)
         {
-            _visibleLights.Clear();
+            _orderedLights.Clear();
             _acceptedLightIds.Clear();
 
-            for (var i = 0; i < cullingResults.visibleLights.Length; i++)
+            var visible = cullingResults.visibleLights;
+            for (var i = 0; i < visible.Length; i++)
             {
-                var light = cullingResults.visibleLights[i].light;
+                var light = visible[i].light;
 
                 if (light == null || _acceptedLightIds.Add(light.GetEntityId()) == false)
                 {
@@ -30,48 +29,21 @@ namespace LucentPath.Rendering
 
                 if (IsSupportedLight(light))
                 {
-                    _visibleLights.Add(light);
+                    _orderedLights.Add((light, GetLightWeight(light)));
                 }
             }
 
-            Build(_visibleLights, maxLights, out lights, out analyticAreaLightCount);
-        }
+            _orderedLights.Sort(static (a, b) => b.Weight.CompareTo(a.Weight));
 
-        private static void Build(IList<Light> sourceLights, int maxLights, out GpuLight[] lights, out int analyticAreaLightCount)
-        {
-            maxLights = Mathf.Max(1, maxLights);
-
-            _orderedLights.Clear();
-
-            for (var i = 0; i < sourceLights.Count; i++)
-            {
-                var light = sourceLights[i];
-
-                if (IsSupportedLight(light))
-                {
-                    _orderedLights.Add(light);
-                }
-            }
-
-            _orderedLights.Sort((a, b) => GetLightWeight(b).CompareTo(GetLightWeight(a)));
-
-            var count = Mathf.Min(maxLights, _orderedLights.Count);
-
-            if (count == 0)
-            {
-                lights = Array.Empty<GpuLight>();
-                analyticAreaLightCount = 0;
-
-                return;
-            }
+            var count = Mathf.Min(Mathf.Max(1, maxLights), _orderedLights.Count);
+            if (lights.Length < count)
+                lights = new GpuLight[Mathf.NextPowerOfTwo(count)];
 
             var areaCount = 0;
 
-            lights = new GpuLight[count];
-
             for (var i = 0; i < count; i++)
             {
-                var light = _orderedLights[i];
+                var light = _orderedLights[i].Light;
 
                 if (IsAnalyticAreaLight(light) && TryCreate(light, out GpuLight gpuLight))
                 {
@@ -85,7 +57,7 @@ namespace LucentPath.Rendering
 
             for (var i = 0; i < count; i++)
             {
-                var light = _orderedLights[i];
+                var light = _orderedLights[i].Light;
 
                 if (IsAnalyticAreaLight(light))
                 {
@@ -98,10 +70,7 @@ namespace LucentPath.Rendering
                 }
             }
 
-            if (writeIndex != lights.Length)
-            {
-                Array.Resize(ref lights, writeIndex);
-            }
+            return writeIndex;
         }
 
         private static bool IsSupportedLight(Light light)

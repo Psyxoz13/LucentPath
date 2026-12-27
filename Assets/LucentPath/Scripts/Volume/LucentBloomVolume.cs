@@ -1,12 +1,11 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace LucentPath.Rendering
 {
     [Serializable, VolumeComponentMenu("LucentPath/Bloom")]
-    [SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
+    [SupportedOnRenderPipeline(typeof(LucentPathPipelineAsset))]
     public class LucentBloomVolume : VolumeComponent, IPostProcessComponent
     {
         [Tooltip("Overall energy scale applied to the spectral PSF bloom contribution.")]
