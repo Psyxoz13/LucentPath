@@ -72,6 +72,7 @@ Shader "Path Tracing RP/Default"
         {
             "RenderType" = "Opaque"
             "Queue" = "Geometry"
+            "LucentInstancing" = "True"
         }
 
         Pass

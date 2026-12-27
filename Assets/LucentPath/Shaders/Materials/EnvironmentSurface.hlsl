@@ -19,6 +19,7 @@ CBUFFER_START(UnityPerMaterial)
     float _MotionStrength;
     float _MotionScale;
     float4 _MotionDirection;
+    float _OpenPbrBaseWeight;
     float _OpenPbrSpecularRoughness;
 #if defined(LUCENT_WATER)
     float4 _WaterColor;
@@ -31,6 +32,8 @@ CBUFFER_START(UnityPerMaterial)
     float4 _BaseColor;
     float4 _LeafScatterColor;
     float _LeafScatterWeight;
+    float _OpenPbrGeometryThinWalled;
+    float _OpenPbrSubsurfaceUseBaseMap;
     float _LeafForwardFraction;
     float _OpenPbrSpecularWeight;
     float _AlphaSource;
@@ -48,7 +51,7 @@ static const float _OpenPbrGeometryThinWalled = 0;
 #define _OpenPbrTransmissionWeight (1.0 - _WaterTurbidity)
 #else
 static const float _AlphaClip = 1;
-static const float _OpenPbrGeometryThinWalled = 1;
+
 static const float _OpenPbrGeometryOpacity = 1;
 static const float _OpenPbrTransmissionWeight = 0;
 #endif

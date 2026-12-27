@@ -426,7 +426,7 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
     if (pixel.x >= (uint)_Width || pixel.y >= (uint)_Height)
         return;
 
-    if (CheckerboardShadePixel(pixel))
+    if (CheckerboardShadePixel(pixel, _Guide2.Load(int3(pixel, 0)).z))
     {
         return;
     }
@@ -473,7 +473,7 @@ void CSCheckerboardResolve(uint3 id : SV_DispatchThreadID)
                 if (samplePixel.x < 0 || samplePixel.y < 0 || samplePixel.x >= _Width || samplePixel.y >= _Height)
                     continue;
 
-                if (!CheckerboardShadePixel(uint2(samplePixel)))
+                if (!CheckerboardShadePixel(uint2(samplePixel), _Guide2.Load(int3(uint2(samplePixel), 0)).z))
                     continue;
 
                 float4 sampleGuide0 = _Guide0.Load(int3(samplePixel, 0));

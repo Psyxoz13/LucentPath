@@ -183,10 +183,6 @@ GpuStoredHit PackShadingHit(GpuSurfaceHit hit, SurfaceData surface, uint2 pixel,
 }
 #endif
 
-#if !defined(LUCENT_PATH_SHADE_ADVANCE_ONLY)
-int _SeparateDistantLighting;
-#endif
-
 void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit surfaceHit, uint probeDistance, bool directOnly)
 {
     if (!IsPathActive(state) || state.depth >= state.maxBouncesForPath)
@@ -220,7 +216,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 #if !defined(LUCENT_PATH_SHADE_ADVANCE_ONLY)
     uint signalKind = GetPathSignalKind(state);
 
-    if (canSampleDirect)
+    if (canSampleDirect && (state.depth != 0u || _PathPlane == PATH_PLANE_MAIN || _PathPlane == PATH_PLANE_UNSPLIT))
     {
         bool separateDistant = _SeparateDistantLighting != 0 && _DistantLightCount == 1;
         float3 distantLighting;
@@ -349,7 +345,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     bool guideTrusted = false;
     float guideBins[GuideFieldBinCount];
     float guideTotal;
-    if (_RadianceCacheEnabled != 0 && state.depth >= (uint)_RadianceCacheMinDepth && !isDelta)
+    if (_RadianceCacheEnabled != 0 && state.depth >= (uint)_RadianceCacheMinDepth && !isDelta && allowedLobeFlags == BXDF_FLAG_ALL)
     {
         SpatialHashKey guideSampleKey = SpatialHashComputeKeyJittered(surface.position, _CameraWorldPos.xyz, _RadianceCacheBaseCellSize, _RadianceCacheLodScale, (uint)_RadianceCacheCapacity, SpatialHashJitter(pathSample.pixelSeed, pathSample.sampleIndex, state.depth));
         guideTrusted = GuideFieldFetch(_RadianceCache, (uint)_RadianceCacheCapacity, guideSampleKey, (uint)_RadianceCacheMinSamples, guideBins, guideTotal);
@@ -444,7 +440,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     }
 
     uint resolvedSignalKind = ResolveScatteringSignalKind(GetPathSignalKind(state), sampleFlags, state.depth);
-    SetPathSignalKind(state, allowedLobeFlags == BXDF_FLAG_REFLECTION ? PATH_SIGNAL_REFLECTION : resolvedSignalKind);
+    SetPathSignalKind(state, allowedLobeFlags == BXDF_FLAG_REFLECTION && state.depth > 0u ? PATH_SIGNAL_REFLECTION : resolvedSignalKind);
     if (_PathReusePairDistance > 0 && _PathPlane == PATH_PLANE_MAIN && state.depth == 0u &&
         state.maxBouncesForPath >= 2u && allowedLobeFlags == BXDF_FLAG_ALL &&
         GetPathSignalKind(state) == PATH_SIGNAL_SURFACE &&

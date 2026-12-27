@@ -26,6 +26,8 @@ namespace LucentPath.Rendering
             cmd.SetComputeTextureParam(compute, kernel, TransmissionGuide1Property, state.TransmissionSignal.Guide1.nameID);
             cmd.SetComputeTextureParam(compute, kernel, DirectLightingProperty, state.DirectLighting.nameID);
             cmd.SetComputeTextureParam(compute, kernel, IndirectLightingProperty, state.IndirectLighting.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, AliasTransmissionSignalProperty, state.TransmissionSignal.DenoisedSignal.nameID);
+            cmd.SetComputeTextureParam(compute, kernel, PrimaryTransmissionTintProperty, state.PrimaryTransmissionTint.nameID);
             cmd.SetComputeTextureParam(compute, kernel, DlssBiasColorMaskProperty, state.DlssBiasColorMask.nameID);
             DXRKernelLibrary.DispatchCompute(cmd, _resources.PrepareBuffers, groupsX, groupsY);
         }

@@ -6,7 +6,7 @@ namespace LucentPath.Rendering
 {
     internal class DXRMaterialTable
     {
-        private readonly Dictionary<EntityId, uint> _materialCrcs = new();
+        private readonly Dictionary<EntityId, (uint Crc, bool Animated)> _materialCrcs = new();
         private readonly List<Material> _materials = new();
         private ComputeBuffer _tableBuffer;
         private readonly AtlasSet _baseAtlas = new("_LucentBaseAtlas", true);
@@ -16,6 +16,7 @@ namespace LucentPath.Rendering
 
         private bool _isDirty;
         public int Revision { get; private set; }
+        public bool HasAnimatedMaterials { get; private set; }
 
         private const int AtlasMaxSize = 4096;
         private const int AtlasMinSize = 4;
@@ -25,33 +26,33 @@ namespace LucentPath.Rendering
         private const uint RowFlagRoughnessFloor = 8u;
         private const uint RowFlagComplex = 16u;
         private const uint RowFlagSubsurfaceUseBaseMap = 32u;
-        private const uint RowFlagEnvironment = 64u;
+        private const uint RowFlagCoverageResolved = 64u;
 
         private static readonly int _lucentMaterialIndexProperty = Shader.PropertyToID("_LucentMaterialIndex");
         private static readonly int _lucentMaterialTableProperty = Shader.PropertyToID("_LucentMaterialTable");
         private static readonly int _lucentMaterialTableCountProperty = Shader.PropertyToID("_LucentMaterialTableCount");
 
-        private static readonly int _baseMapProperty = Shader.PropertyToID("_BaseMap");
-        private static readonly int _emissionMapProperty = Shader.PropertyToID("_EmissionMap");
-        private static readonly int _subsurfaceMapProperty = Shader.PropertyToID("_OpenPbrSubsurfaceMap");
-        private static readonly int _metallicRoughnessMapProperty = Shader.PropertyToID("_MetallicRoughnessMap");
+        private const string _baseMapProperty = "_BaseMap";
+        private const string _emissionMapProperty = "_EmissionMap";
+        private const string _subsurfaceMapProperty = "_OpenPbrSubsurfaceMap";
+        private const string _metallicRoughnessMapProperty = "_MetallicRoughnessMap";
 
         public void Update(RayTracingInstanceMaterialCRC[] materialsCrc)
         {
             _isDirty = _materials.Count == 0 || !_baseAtlas.IsReady || !_materialMapAtlas.IsReady || !_emissionAtlas.IsReady;
 
+            HasAnimatedMaterials = false;
             if (materialsCrc != null)
             {
                 for (var i = 0; i < materialsCrc.Length; i++)
                 {
                     var entry = materialsCrc[i];
 
-                    if (_materialCrcs.TryGetValue(entry.entityId, out uint crc) && crc == (uint)entry.crc)
+                    if (_materialCrcs.TryGetValue(entry.entityId, out var cached) && cached.Crc == (uint)entry.crc)
                     {
+                        HasAnimatedMaterials |= cached.Animated;
                         continue;
                     }
-
-                    _materialCrcs[entry.entityId] = (uint)entry.crc;
 
                     var material = Resources.EntityIdToObject(entry.entityId) as Material;
 
@@ -60,6 +61,9 @@ namespace LucentPath.Rendering
                         continue;
                     }
 
+                    bool animated = string.Equals(material.GetTag("LucentAnimated", false), "True", System.StringComparison.OrdinalIgnoreCase);
+                    _materialCrcs[entry.entityId] = ((uint)entry.crc, animated);
+                    HasAnimatedMaterials |= animated;
                     if (_materials.Contains(material) == false)
                     {
                         _materials.Add(material);
@@ -189,9 +193,10 @@ namespace LucentPath.Rendering
                     bucket.Textures.Clear();
             }
 
-            public uint ResolveLayer(Material material, int property)
+            public uint ResolveLayer(Material material, string property)
             {
-                if (!material.HasProperty(property))
+                property = ResolveProperty(material, property);
+                if (property == null)
                     return 0u;
 
                 var texture = material.GetTexture(property);
@@ -237,14 +242,45 @@ namespace LucentPath.Rendering
             }
         }
 
+        private static string ResolveProperty(Material material, string name)
+        {
+            if (material.HasProperty(name))
+                return name;
+
+            var source = material.GetTag(name, false);
+            return !string.IsNullOrEmpty(source) && material.HasProperty(source) ? source : null;
+        }
+
         private static float GetFloat(Material material, string name, float fallback)
         {
-            return material.HasProperty(name) ? material.GetFloat(name) : fallback;
+            if (material.HasProperty(name))
+                return material.GetFloat(name);
+
+            var binding = material.GetTag(name, false);
+            if (string.IsNullOrEmpty(binding))
+                return fallback;
+
+            var separator = binding.IndexOf(':');
+            var source = separator < 0 ? binding : binding.Substring(separator + 1);
+            if (!material.HasProperty(source))
+                return fallback;
+
+            var value = material.GetFloat(source);
+            if (separator < 0)
+                return value;
+
+            return binding.Substring(0, separator) switch
+            {
+                "OneMinus" => 1f - Mathf.Clamp01(value),
+                "Signed" => 2f * Mathf.Clamp01(value) - 1f,
+                _ => fallback
+            };
         }
 
         private static Vector4 GetTextureTransform(Material material, string name)
         {
-            if (!material.HasProperty(name))
+            name = ResolveProperty(material, name);
+            if (name == null)
                 return new Vector4(1f, 1f, 0f, 0f);
 
             var scale = material.GetTextureScale(name);
@@ -254,53 +290,20 @@ namespace LucentPath.Rendering
 
         private static Vector4 GetVector(Material material, string name, Vector4 fallback)
         {
-            return material.HasProperty(name) ? material.GetVector(name) : fallback;
+            name = ResolveProperty(material, name);
+            return name != null ? material.GetVector(name) : fallback;
         }
 
         private static Color GetColor(Material material, string name, Color fallback)
         {
-            return (material.HasProperty(name) ? material.GetColor(name) : fallback).linear;
-        }
-
-        private static GpuMaterialRow BuildEnvironmentRow(Material material, uint baseLayer, bool water)
-        {
-            var row = BuildDefaultRow();
-            row.MaterialModel = 5u;
-            row.RowFlags = RowFlagOpenPbr | RowFlagComplex | RowFlagEnvironment;
-            row.ScalarsA.z = material.GetFloat("_OpenPbrSpecularRoughness");
-
-            if (water)
-            {
-                var tint = GetColor(material, "_WaterColor", Color.white);
-                row.BaseColorFactor = GetColor(material, "_WaterBodyColor", Color.white);
-                row.TransmissionColorWeight = new Vector4(tint.r, tint.g, tint.b,
-                    1f - Mathf.Clamp01(material.GetFloat("_WaterTurbidity")));
-                row.ConductorKTransmissionDepth.w = Mathf.Max(.01f, material.GetFloat("_WaterDepth"));
-                row.Iors.x = material.GetFloat("_OpenPbrSpecularIOR");
-                return row;
-            }
-
-            row.RowFlags |= RowFlagThinWalled | RowFlagSubsurfaceUseBaseMap;
-            row.BaseColorFactor = GetColor(material, "_BaseColor", Color.white);
-            row.LayerBase = baseLayer;
-            row.BaseMapST = GetTextureTransform(material, "_BaseMap");
-            row.BaseLogScale = .5f * Mathf.Log(Mathf.Max(Mathf.Abs(row.BaseMapST.x * row.BaseMapST.y), 1e-12f), 2f);
-            row.SpecularColorWeight.w = material.GetFloat("_OpenPbrSpecularWeight");
-            row.Iors.w = 2f * Mathf.Clamp01(material.GetFloat("_LeafForwardFraction")) - 1f;
-            var scatter = GetColor(material, "_LeafScatterColor", Color.white);
-            row.SubsurfaceColorWeight = new Vector4(scatter.r, scatter.g, scatter.b,
-                Mathf.Clamp01(material.GetFloat("_LeafScatterWeight")));
-            return row;
+            name = ResolveProperty(material, name);
+            return (name != null ? material.GetColor(name) : fallback).linear;
         }
 
         private GpuMaterialRow BuildRow(Material material, uint baseLayer, uint materialMapLayer, uint emissionLayer)
         {
-            bool water = material.HasProperty("_WaterDepth");
-            if (water || material.HasProperty("_LeafScatterWeight"))
-                return BuildEnvironmentRow(material, baseLayer, water);
-
             var row = new GpuMaterialRow();
-            var openPbr = material.HasProperty("_OpenPbrBaseWeight");
+            var openPbr = ResolveProperty(material, "_OpenPbrBaseWeight") != null;
 
             row.BaseColorFactor = GetColor(material, "_BaseColor", Color.white);
             row.BaseMapST = GetTextureTransform(material, "_BaseMap");
@@ -324,6 +327,8 @@ namespace LucentPath.Rendering
                 model = 5u;
 
                 flags |= RowFlagOpenPbr;
+                if (string.Equals(material.GetTag("LucentCoverageResolved", false), "True", System.StringComparison.OrdinalIgnoreCase))
+                    flags |= RowFlagCoverageResolved;
 
                 if (GetFloat(material, "_OpenPbrSubsurfaceUseBaseMap", 0f) > .5f)
                 {

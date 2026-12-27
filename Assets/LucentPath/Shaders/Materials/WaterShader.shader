@@ -2,6 +2,7 @@ Shader "Path Tracing RP/Water"
 {
     Properties
     {
+        [HideInInspector] _OpenPbrBaseWeight("Base Weight", Float) = 1
         [Header(Water column)]
         [MainColor] _WaterColor("Transmission at Reference Depth", Color) = (0.32,0.76,0.79,1)
         _WaterDepth("Reference Depth (m)", Range(0.01,10)) = 0.65
@@ -22,6 +23,9 @@ Shader "Path Tracing RP/Water"
 
     HLSLINCLUDE
     #define LUCENT_WATER 1
+    #define LUCENT_NO_COVERAGE 1
+    #define LUCENT_NO_TEXTURES 1
+    #define LUCENT_MODIFY_NORMAL LucentMotionNormal
     #include "Assets/LucentPath/Shaders/Materials/EnvironmentSurface.hlsl"
     ENDHLSL
 
@@ -31,6 +35,12 @@ Shader "Path Tracing RP/Water"
         {
             "RenderType" = "Opaque"
             "Queue" = "Geometry"
+            "LucentCoverageResolved" = "True"
+            "LucentAnimated" = "True"
+            "_BaseColor" = "_WaterBodyColor"
+            "_OpenPbrTransmissionColor" = "_WaterColor"
+            "_OpenPbrTransmissionDepth" = "_WaterDepth"
+            "_OpenPbrTransmissionWeight" = "OneMinus:_WaterTurbidity"
         }
 
         Pass

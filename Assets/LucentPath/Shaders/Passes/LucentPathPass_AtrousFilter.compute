@@ -14,6 +14,8 @@
     #define ATROUS_SIGNAL_KIND 0
 #endif
 
+int _AtrousFinalPass;
+
 float AtrousKernelWeight(int index)
 {
     float weight = 3.0 / 8.0;
@@ -211,8 +213,12 @@ void CSHistoryFix(uint3 id : SV_DispatchThreadID)
     float historyFixStrength = ComputeHistoryRepairStrength(centerHistoryRepairSignal);
     int radius = clamp((int)ceil(centerHistoryRepairSignal.y), 0, 4);
 
+    float4 centerMoments = _Moments.Load(int3(pixel, 0));
+    float centerVariance = centerMoments.w / max(centerMoments.z, 1.0);
     if (historyFixStrength <= 1e-4 || radius <= 0)
     {
+        if (ATROUS_SIGNAL_KIND == 2 && IsSecondarySignalPathKind(_Guide2.Load(int3(pixel, 0)).x))
+            centerColor.a = centerVariance;
         _HistoryFixOutput[pixel] = centerColor;
         return;
     }
@@ -236,7 +242,7 @@ void CSHistoryFix(uint3 id : SV_DispatchThreadID)
     float centerHitDistance = _HistoryFixHitDistance.Load(int3(pixel, 0));
     float centerRoughness = HistoryFixPrimaryRoughness(pixel, centerGuide2);
     float centerLuminance = ComputeLuminance(centerColor.rgb);
-    float4 centerMoments = _Moments.Load(int3(pixel, 0));
+    float neighborVariance = 0.0;
     float varianceSigma = sqrt(LoadDenoiserVariance(centerMoments, centerHistoryRepairSignal) + 1e-5);
 
     float4 sum = centerColor;
@@ -281,6 +287,11 @@ void CSHistoryFix(uint3 id : SV_DispatchThreadID)
             float luminanceDelta = abs(ComputeLuminance(sampleColor.rgb) - centerLuminance);
             float luminanceWeight = exp(-luminanceDelta / max(4.0 * varianceSigma, 1e-3));
             float weight = guideWeight * spatialWeight * lerp(luminanceWeight, 1.0, historyFixStrength);
+            if (ATROUS_SIGNAL_KIND == 2)
+            {
+                float4 sampleMoments = _Moments.Load(int3(samplePixel, 0));
+                neighborVariance += weight * weight * sampleMoments.w / max(sampleMoments.z, 1.0);
+            }
 
             sum += sampleColor * weight;
             weightSum += weight;
@@ -289,7 +300,14 @@ void CSHistoryFix(uint3 id : SV_DispatchThreadID)
 
     float4 reconstructed = sum / max(weightSum, 1e-5);
     reconstructed.a = centerColor.a;
-    _HistoryFixOutput[pixel] = lerp(centerColor, reconstructed, saturate(historyFixStrength));
+    float4 result = lerp(centerColor, reconstructed, historyFixStrength);
+    if (ATROUS_SIGNAL_KIND == 2)
+    {
+        float neighborScale = historyFixStrength / weightSum;
+        float centerScale = 1.0 - historyFixStrength + neighborScale;
+        result.a = centerScale * centerScale * centerVariance + neighborScale * neighborScale * neighborVariance;
+    }
+    _HistoryFixOutput[pixel] = result;
 }
 
 [numthreads(8, 8, 1)]
@@ -326,12 +344,21 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
     float centerLuminance = ComputeLuminance(centerColor.rgb);
     float varianceSigma = sqrt(LoadDenoiserVariance(centerMoments, centerHistoryRepairSignal) + 1e-5);
     float repairRadiusScale = ComputeHistoryRepairRadiusScale(centerHistoryRepairSignal);
-    static const float kLuminanceSigmaScale = 4.0;
+    static const float kLuminanceSigmaScale = ATROUS_SIGNAL_KIND == 2 ? 3.0 : 4.0;
+    float centerVariance = 0.0;
+    if (ATROUS_SIGNAL_KIND == 2)
+    {
+        centerVariance = centerColor.a;
+        centerColor.a = _HistoryFixInput.Load(int3(pixel, 0)).a;
+        varianceSigma = sqrt(max(centerVariance, 0.0) + 1e-5);
+        repairRadiusScale = 1.0;
+    }
 
     float kernelCenter = AtrousKernelWeight(2);
     float kernelCenterWeight = kernelCenter * kernelCenter;
     bool roughReflection = ATROUS_SIGNAL_KIND == 1 && centerGuide2.y > REFLECTION_ID_ROUGHNESS;
-    float centerWeight = _AtrousStepSize > 1 || repairViewportEdge || roughReflection ? kernelCenterWeight : 1.0;
+    float centerWeight = ATROUS_SIGNAL_KIND == 2 || _AtrousStepSize > 1 || repairViewportEdge || roughReflection ? kernelCenterWeight : 1.0;
+    float varianceSum = centerVariance * centerWeight * centerWeight;
     float4 sum = centerColor * centerWeight;
     float weightSum = centerWeight;
     int step = max(_AtrousStepSize, 1);
@@ -358,6 +385,9 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
             float4 sampleGuide0 = _Guide0.Load(int3(samplePixel, 0));
             float4 sampleGuide2 = _Guide2.Load(int3(samplePixel, 0));
             float4 sampleColor = _AtrousInput.Load(int3(samplePixel, 0));
+            float sampleVariance = sampleColor.a;
+            if (ATROUS_SIGNAL_KIND == 2)
+                sampleColor.a = _HistoryFixInput.Load(int3(samplePixel, 0)).a;
 
             float weight = AtrousKernelWeight(kx) * AtrousKernelWeight(ky);
             if (ATROUS_SIGNAL_KIND == 1)
@@ -374,8 +404,14 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
 
             weight *= repairRadiusScale;
 
-            float colorDelta = abs(ComputeLuminance(sampleColor.rgb) - centerLuminance) / max(kLuminanceSigmaScale * varianceSigma * repairRadiusScale, 1e-3);
+            float luminanceDelta = abs(ComputeLuminance(sampleColor.rgb) - centerLuminance);
+            float colorDelta = luminanceDelta / max(kLuminanceSigmaScale * varianceSigma * repairRadiusScale, 1e-3);
             weight *= exp(-colorDelta);
+
+            if (ATROUS_SIGNAL_KIND == 2 && _AtrousFinalPass == 0)
+            {
+                varianceSum += sampleVariance * weight * weight;
+            }
 
             sum += sampleColor * weight;
             weightSum += weight;
@@ -385,6 +421,8 @@ void CSAtrousFilter(uint3 id : SV_DispatchThreadID)
     float4 filteredColor = sum / max(weightSum, 1e-5);
     if (roughReflection && _AtrousStepSize == 1)
         filteredColor.rgb = lerp(centerColor.rgb, filteredColor.rgb, rcp(max(centerMoments.z, 1.0)));
-    filteredColor.a = centerColor.a;
+    filteredColor.a = ATROUS_SIGNAL_KIND == 2 && _AtrousFinalPass == 0
+        ? varianceSum / (weightSum * weightSum)
+        : centerColor.a;
     _AtrousOutput[pixel] = filteredColor;
 }

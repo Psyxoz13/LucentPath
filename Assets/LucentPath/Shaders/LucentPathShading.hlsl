@@ -58,12 +58,26 @@ bool IsDeltaDielectricPlaneSplit(SurfaceData surface)
     return _PathPlane != PATH_PLANE_UNSPLIT && IsDeltaSurface(surface) && SurfaceHasTransmissionSignal(surface);
 }
 
+int _SeparateDistantLighting;
+
+bool SplitPrimaryDielectric(SurfaceData surface)
+{
+    if (IsDeltaDielectricPlaneSplit(surface))
+        return true;
+
+    return _SeparateDistantLighting != 0 && _PathPlane != PATH_PLANE_UNSPLIT &&
+        IsThickDielectricSurface(surface) && SurfaceHasTransmissionSignal(surface) &&
+        SurfaceSpecularEffectivelySmooth(surface) && surface.diffuseWeight > 1e-4 &&
+        surface.conductorWeight <= 1e-4 && surface.coatWeight <= 1e-4 &&
+        surface.sheenWeight <= 1e-4 && !IsSubsurfaceSurface(surface);
+}
+
 uint GetAllowedLobeFlags(PathState state, SurfaceData surface)
 {
     if ((state.flags & PATH_FLAG_SKY_TRANSMISSION_RESOLVED) != 0u)
         return BXDF_FLAG_REFLECTION;
 
-    if (state.depth > 1u || IsDeltaDielectricPlaneSplit(surface) == false)
+    if (state.depth > 1u || !(state.depth == 0u ? SplitPrimaryDielectric(surface) : IsDeltaDielectricPlaneSplit(surface)))
     {
         return state.depth == 1u && _PathPlane == PATH_PLANE_SECOND_DELTA_REFLECTION ? 0u : BXDF_FLAG_ALL;
     }

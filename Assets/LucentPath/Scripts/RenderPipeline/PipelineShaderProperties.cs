@@ -262,6 +262,7 @@ namespace LucentPath.Rendering
         public static readonly int AtrousOutputProperty = Shader.PropertyToID("_AtrousOutput");
         public static readonly int HasValidHistoryProperty = Shader.PropertyToID("_HasValidHistory");
         public static readonly int MaxHistoryLengthProperty = Shader.PropertyToID("_MaxHistoryLength");
+        public static readonly int AtrousFinalPassProperty = Shader.PropertyToID("_AtrousFinalPass");
         public static readonly int AtrousStepSizeProperty = Shader.PropertyToID("_AtrousStepSize");
         public static readonly int TemporalDepthRejectThresholdProperty = Shader.PropertyToID("_TemporalDepthRejectThreshold");
         public static readonly int TemporalNormalRejectThresholdProperty = Shader.PropertyToID("_TemporalNormalRejectThreshold");

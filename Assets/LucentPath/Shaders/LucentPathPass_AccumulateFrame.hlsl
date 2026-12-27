@@ -893,7 +893,7 @@ void CSBuildSurfaceFastHistory(uint3 id : SV_DispatchThreadID)
     int2 pixel = int2(id.xy);
     float3 current = _FrameSurfaceSignalSum.Load(int3(pixel, 0)).rgb / max((float)_SamplesPerPixel, 1.0);
     float luminance = ComputeLuminance(max(current, 0.0));
-    bool shaded = CheckerboardShadePixel(id.xy);
+    bool shaded = CheckerboardShadePixel(id.xy, _Guide2.Load(int3(id.xy, 0)).z);
     float sampleCoverage = _FrameShadowSum.Load(int3(pixel, 0)).a;
     bool hasCurrent = shaded ? sampleCoverage >= 0.0 : sampleCoverage == 1.0;
     float2 fastHistory = hasCurrent ? float2(luminance, 1.0) : 0.0;
@@ -964,7 +964,7 @@ float SurfaceFastHistoryScale(int2 pixel, float4 guide0, float4 guide1, float4 g
     float2 center = _SurfaceFastHistory.Load(int3(pixel, 0));
     float sampleCoverage = _FrameShadowSum.Load(int3(pixel, 0)).a;
     bool hasCenterObservation = center.y > 0.0 &&
-        (sampleCoverage == 1.0 || (sampleCoverage == 0.0 && CheckerboardShadePixel(uint2(pixel))));
+        (sampleCoverage == 1.0 || (sampleCoverage == 0.0 && CheckerboardShadePixel(uint2(pixel), _Guide2.Load(int3(uint2(pixel), 0)).z)));
     if (hasCenterObservation && historyLuma <= center.x)
         return 1.0;
 
@@ -1050,7 +1050,7 @@ float ReflectionLuminanceLimit(
         int2 tap = int2(pixel) + offsets[i];
         if (any(tap < 0) || any(tap >= int2(_Width, _Height)))
             continue;
-        if (!CheckerboardShadePixel(uint2(tap)))
+        if (!CheckerboardShadePixel(uint2(tap), _Guide2.Load(int3(uint2(tap), 0)).z))
             continue;
 
         int3 address = int3(tap, 0);
@@ -1172,7 +1172,7 @@ bool ResolveSignalHistory(
                     continue;
 
                 float4 shadow = _FrameShadowSum.Load(int3(currentNeighbor, 0));
-                if (shadow.a != 0.0 || !CheckerboardShadePixel(uint2(currentNeighbor)))
+                if (shadow.a != 0.0 || !CheckerboardShadePixel(uint2(currentNeighbor), _Guide2.Load(int3(uint2(currentNeighbor), 0)).z))
                     continue;
 
                 if (_Guide1.Load(int3(currentNeighbor, 0)).z != currentGuide1.z ||
@@ -1346,7 +1346,7 @@ void AccumulateFrameBody(uint3 id)
 
     uint2 pixel = id.xy;
     int2 pixelInt = int2(pixel);
-    bool foldCurrentSample = CheckerboardShadePixel(pixel);
+    bool foldCurrentSample = CheckerboardShadePixel(pixel, _Guide2.Load(int3(pixel, 0)).z);
     float invSampleCount = rcp(max((float)_SamplesPerPixel, 1.0));
     CurrentFrameSample currentSample = LoadCurrentFrameSample(pixelInt, invSampleCount);
     
@@ -1723,6 +1723,7 @@ void AccumulateSecondaryCompacted(uint2 pixel, bool transmissionOnly)
     int2 transmissionPrevPixel = pixelInt;
 
     bool reflectionHistoryAccepted = false;
+    bool foldCurrentSample = transmissionOnly || CheckerboardShadePixel(pixel, _Guide2.Load(int3(pixel, 0)).z);
     if (!transmissionOnly)
         reflectionHistoryAccepted = ResolveSignalHistory(
             SIGNAL_GUIDE_REFLECTION,
@@ -1737,7 +1738,7 @@ void AccumulateSecondaryCompacted(uint2 pixel, bool transmissionOnly)
             reflectionHistoryConfidence,
             reflectionHistoryAlpha,
             reflectionPrevPixel,
-            CheckerboardShadePixel(pixel));
+            foldCurrentSample);
 
     bool transmissionHistoryAccepted = ResolveSignalHistory(
         SIGNAL_GUIDE_TRANSMISSION,
@@ -1752,7 +1753,7 @@ void AccumulateSecondaryCompacted(uint2 pixel, bool transmissionOnly)
         transmissionHistoryConfidence,
         transmissionHistoryAlpha,
         transmissionPrevPixel,
-        true);
+        foldCurrentSample);
 
     int reflectionVarianceRadius = transmissionOnly ? 0 : GetSpatialVarianceRadius(reflectionMoments);
 
@@ -1811,7 +1812,7 @@ void AccumulateSecondaryCompacted(uint2 pixel, bool transmissionOnly)
         ComputeRecoveryBoost(0.0, transmissionHistoryConfidence));
 
     StoreSignalMoments(PATH_SIGNAL_TRANSMISSION, pixel, transmissionMoments);
-    float secondaryShadowAlpha = max(rcp(max((float)_MaxHistoryLength, 1.0)), 0.1);
+    float secondaryShadowAlpha = foldCurrentSample ? max(rcp(max((float)_MaxHistoryLength, 1.0)), 0.1) : 0.0;
     if (!transmissionOnly)
     {
         StoreSignalMoments(PATH_SIGNAL_REFLECTION, pixel, reflectionMoments);

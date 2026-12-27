@@ -114,7 +114,7 @@ namespace LucentPath.Rendering
                 state.TransmissionSignal.Moments,
                 state.TransmissionSignal.HistoryRepairSignal,
                 state.TransmissionHitDistance,
-                state.TransmissionSignal.Signal,
+                null,
                 2);
 
             cmd.EndSample(_transmissionDenoiseMarker);
@@ -210,6 +210,9 @@ namespace LucentPath.Rendering
             cmd.SetComputeFloatParam(compute, AtrousNormalPhiProperty, Mathf.Max(1f, asset.ATrousSettings.AtrousNormalPhi));
             cmd.SetComputeTextureParam(compute, kernel, PrimaryRoughnessProperty, state.PrimaryRoughness.nameID);
 
+            if (signalKind == 2)
+                cmd.SetComputeTextureParam(compute, kernel, HistoryFixInputProperty, source.nameID);
+
             for (var i = 0; i < iterations; i++)
             {
                 RTHandle output;
@@ -228,6 +231,9 @@ namespace LucentPath.Rendering
 
                     output = (scratchIndex & 1) == 0 ? state.FilterPing : state.FilterPong;
                 }
+
+                if (signalKind == 2)
+                    cmd.SetComputeIntParam(compute, AtrousFinalPassProperty, i == iterations - 1 ? 1 : 0);
 
                 cmd.SetComputeIntParam(compute, AtrousStepSizeProperty, 1 << i);
                 cmd.SetComputeTextureParam(compute, kernel, AtrousInputProperty, input.nameID);

@@ -382,7 +382,7 @@ void DxrApplyPrimaryReflectionSkySplit(uint2 pixel, Ray ray, SurfaceData surface
     if (state.depth != 0u || !IsPrimaryReflectionSurface(state))
         return;
 
-    if (IsDeltaDielectricPlaneSplit(surface))
+    if (SplitPrimaryDielectric(surface))
     {
         return;
     }
@@ -948,7 +948,7 @@ void DxrResolvePath(uint2 pixelIndex, uint pathIndex, inout PathState state, Ray
         state.maxBouncesForPath = (uint)max(SelectPathBounceBudget(surface, primaryHasTransmission), 1);
         DxrApplyPrimaryReflectionSkySplit(pixelIndex, ray, surface, state);
 
-        if ((shadeThisFrame || HasPrimarySkyReflectionGuide(pixelIndex)) && IsDeltaDielectricPlaneSplit(surface))
+        if (shadeThisFrame ? SplitPrimaryDielectric(surface) : (HasPrimarySkyReflectionGuide(pixelIndex) && IsDeltaDielectricPlaneSplit(surface)))
         {
             AppendDeltaReflectionPath(pathIndex, payload);
         }
@@ -1075,7 +1075,7 @@ void StartDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPayload 
     Hit hit = CreateHitFromPayload(payload);
     GpuSurfaceHit surfaceHit = UnpackHitPayload(payload, ray.origin, ray.direction);
     SurfaceData surface = GetSurface(surfaceHit, ray);
-    if (IsDeltaDielectricPlaneSplit(surface) == false)
+    if (SplitPrimaryDielectric(surface) == false)
     {
         return;
     }
@@ -1130,7 +1130,7 @@ void StartSecondDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPa
     Hit hit = CreateHitFromPayload(payload);
     GpuSurfaceHit surfaceHit = UnpackHitPayload(payload, ray.origin, ray.direction);
     SurfaceData surface = GetSurface(surfaceHit, ray);
-    if (IsDeltaDielectricPlaneSplit(surface) == false)
+    if (SplitPrimaryDielectric(surface) == false)
     {
         return;
     }
@@ -1194,12 +1194,6 @@ void RayGenPrimarySample()
         return;
 
     uint pathIndex = GetPathIndex(pixelIndex);
-    bool shadeThisFrame;
-    if (_AdaptiveWidth > 0)
-        shadeThisFrame = DxrShadeAdaptivePixel(pixelIndex);
-    else
-        shadeThisFrame = CheckerboardShadePixel(pixelIndex);
-
     PathState state = DxrCreateInitialPathState(pixelIndex, pathIndex);
     Ray ray = GetPathRay(state);
     RayPayload payload;
@@ -1224,6 +1218,20 @@ void RayGenPrimarySample()
             DxrWritePrimaryGuides(pixelIndex, guideRay, guidePayload);
         }
     }
+
+    float transmissionWeight = _Guide2[pixelIndex].z;
+    bool shadeThisFrame;
+    if (_AdaptiveWidth > 0)
+    {
+        shadeThisFrame = DxrShadeAdaptivePixel(pixelIndex);
+        if (!shadeThisFrame && RequiresFullRateTransmission(transmissionWeight))
+        {
+            _AdaptiveWrite[AdaptivePixelSlot(pixelIndex)] = 1u;
+            shadeThisFrame = true;
+        }
+    }
+    else
+        shadeThisFrame = CheckerboardShadePixel(pixelIndex, transmissionWeight);
 
     if (shadeThisFrame)
     {
@@ -1269,6 +1277,24 @@ void RayGenSecondDeltaReflectionPlane()
     StorePathState(pathIndex, state);
 }
 
+void EvaluateDirectLighting(uint2 pixel, uint pathIndex, PathState state)
+{
+    GpuSurfaceHit surfaceHit = UnpackStoredHit(_HitGBuffer[pathIndex]);
+    Hit hit = CreateEmptyHit();
+    hit.didHit = 1u;
+    hit.t = surfaceHit.t;
+    LightAdvanceBody(pixel, state, hit, surfaceHit, 0u, true);
+}
+
+[shader("raygeneration")]
+void RayGenPrimaryLighting()
+{
+    uint pathIndex = _ActivePathIndices[DispatchRaysIndex().x];
+    uint2 pixel = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
+    PathState state = UnpackPathState(_PathStates[pathIndex]);
+    EvaluateDirectLighting(pixel, pathIndex, state);
+}
+
 [shader("raygeneration")]
 void RayGenCoverageLighting()
 {
@@ -1297,12 +1323,7 @@ void RayGenCoverageLighting()
             return;
     }
 
-    PathState state = UnpackPathState(_PathStates[pathIndex]);
-    GpuSurfaceHit surfaceHit = UnpackStoredHit(_HitGBuffer[pathIndex]);
-    Hit hit = CreateEmptyHit();
-    hit.didHit = 1u;
-    hit.t = surfaceHit.t;
-    LightAdvanceBody(pixel, state, hit, surfaceHit, 0u, true);
+    EvaluateDirectLighting(pixel, pathIndex, UnpackPathState(_PathStates[pathIndex]));
 }
 
 [shader("raygeneration")]

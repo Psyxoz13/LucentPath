@@ -2,6 +2,9 @@ Shader "Path Tracing RP/Foliage"
 {
     Properties
     {
+        [HideInInspector] _OpenPbrBaseWeight("Base Weight", Float) = 1
+        [HideInInspector] _OpenPbrGeometryThinWalled("Thin Walled", Float) = 1
+        [HideInInspector] _OpenPbrSubsurfaceUseBaseMap("Tint Scattering", Float) = 1
         [Header(Leaf surface)]
         [MainTexture] _BaseMap("Leaf Albedo", 2D) = "white" {}
         [MainColor] _BaseColor("Leaf Tint", Color) = (1,1,1,1)
@@ -29,6 +32,7 @@ Shader "Path Tracing RP/Foliage"
 
     HLSLINCLUDE
     #define LUCENT_FOLIAGE 1
+    #define LUCENT_MODIFY_NORMAL LucentMotionNormal
     #include "Assets/LucentPath/Shaders/Materials/EnvironmentSurface.hlsl"
     ENDHLSL
 
@@ -38,6 +42,12 @@ Shader "Path Tracing RP/Foliage"
         {
             "RenderType" = "TransparentCutout"
             "Queue" = "AlphaTest"
+            "LucentInstancing" = "True"
+            "LucentCoverageResolved" = "True"
+            "LucentAnimated" = "True"
+            "_OpenPbrSubsurfaceColor" = "_LeafScatterColor"
+            "_OpenPbrSubsurfaceWeight" = "_LeafScatterWeight"
+            "_OpenPbrSubsurfaceScatterAnisotropy" = "Signed:_LeafForwardFraction"
         }
 
         Pass

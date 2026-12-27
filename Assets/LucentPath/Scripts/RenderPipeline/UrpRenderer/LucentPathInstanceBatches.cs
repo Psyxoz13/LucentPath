@@ -8,7 +8,7 @@ namespace UnityEngine.Rendering.Universal
 {
     public sealed class LucentPathInstanceBatches : IDisposable
     {
-        private const float _foliageErrorScale = 0.5f;
+        private const float _alphaTestErrorScale = 0.5f;
 
         private struct Instance
         {
@@ -21,9 +21,18 @@ namespace UnityEngine.Rendering.Universal
             public readonly List<MeshRenderer> Renderers = new();
             public readonly List<Instance> Instances = new();
             public RayTracingMeshInstanceConfig Config;
-            public bool IsFoliage;
+            public bool IsAlphaTested;
+            public readonly List<uint> Ids = new();
         }
 
+        private readonly List<(Renderer Renderer, uint Id)> _individual = new();
+        private readonly Dictionary<EntityId, uint> _instanceIds = new();
+        private readonly Stack<uint> _freeIds = new();
+        private uint _nextId;
+        private readonly HashSet<MeshRenderer> _batched = new();
+        private readonly Dictionary<EntityId, SkinnedMeshRenderer> _skinned = new();
+        private uint _batchCount;
+        private readonly List<(uint Id, MeshRenderer Renderer)> _idOrder = new();
         private readonly List<Instance> _range = new();
         private readonly List<(float Ratio, MeshRenderer Renderer)> _order = new();
         private readonly Dispatcher _changes = new();
@@ -44,6 +53,7 @@ namespace UnityEngine.Rendering.Universal
         {
             _changes.maxDispatchHistoryFramesCount = int.MaxValue;
             _changes.EnableTypeTracking<MeshFilter>(Dispatcher.TypeTrackingFlags.SceneObjects);
+            _changes.EnableTypeTracking<SkinnedMeshRenderer>(Dispatcher.TypeTrackingFlags.SceneObjects);
             _changes.EnableTypeTracking<MeshRenderer>(Dispatcher.TypeTrackingFlags.SceneObjects);
         }
 
@@ -52,6 +62,8 @@ namespace UnityEngine.Rendering.Universal
             using var changes = _changes.GetTypeChangesAndClear<T>(Allocator.Temp);
             foreach (var id in changes.destroyedID)
             {
+                if (_instanceIds.Remove(id, out var released))
+                    _freeIds.Push(released);
                 if (_owners.Remove(id, out var owner))
                     index.Remove(owner);
             }
@@ -69,6 +81,17 @@ namespace UnityEngine.Rendering.Universal
             return changes.destroyedID.Length != 0 || changes.changed.Length != 0;
         }
 
+        private uint GetStableId(Renderer renderer)
+        {
+            var key = renderer.GetEntityId();
+            if (_instanceIds.TryGetValue(key, out var id))
+                return id;
+
+            id = _freeIds.Count > 0 ? _freeIds.Pop() : _nextId++;
+            _instanceIds.Add(key, id);
+            return id;
+        }
+
         private void Regroup(in RayTracingInstanceCullingConfig culling)
         {
             foreach (var batch in _active)
@@ -81,11 +104,15 @@ namespace UnityEngine.Rendering.Universal
             {
                 batch.Renderers.Clear();
                 batch.Instances.Clear();
+                batch.Ids.Clear();
                 batch.Config = default;
                 _pool.Push(batch);
             }
 
             _used.Clear();
+            _individual.Clear();
+            _batched.Clear();
+            _batchCount = 0;
             _active.Clear();
             _groups.Clear();
             foreach (var pair in _renderers)
@@ -110,7 +137,7 @@ namespace UnityEngine.Rendering.Universal
                     continue;
 
                 var source = _materials[0];
-                if (source.shader.name is not ("Path Tracing RP/Default" or "Path Tracing RP/Foliage"))
+                if (!string.Equals(source.GetTag("LucentInstancing", false), "True", StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 var key = (mesh, source, renderer.gameObject.layer, renderer.renderingLayerMask, renderer.rayTracingMode);
@@ -144,13 +171,13 @@ namespace UnityEngine.Rendering.Universal
                     material.enableInstancing = true;
                 }
 
-                batch.IsFoliage = source.shader.name == "Path Tracing RP/Foliage";
                 var queue = source.renderQueue;
                 var flags = culling.subMeshFlagsConfig;
+                batch.IsAlphaTested = queue >= culling.alphaTestedMaterialConfig.renderQueueLowerBound &&
+                    queue <= culling.alphaTestedMaterialConfig.renderQueueUpperBound;
                 batch.Config = new RayTracingMeshInstanceConfig(mesh, 0, material)
                 {
-                    subMeshFlags = queue >= culling.alphaTestedMaterialConfig.renderQueueLowerBound &&
-                        queue <= culling.alphaTestedMaterialConfig.renderQueueUpperBound ? flags.alphaTestedMaterials :
+                    subMeshFlags = batch.IsAlphaTested ? flags.alphaTestedMaterials :
                         queue >= culling.transparentMaterialConfig.renderQueueLowerBound &&
                         queue <= culling.transparentMaterialConfig.renderQueueUpperBound ? flags.transparentMaterials : flags.opaqueMaterials,
                     enableTriangleCulling = true,
@@ -166,8 +193,21 @@ namespace UnityEngine.Rendering.Universal
                 if (mesh.lodCount > 1)
                     OrderByProjectedSize(batch, culling.lodParameters);
 
+                _idOrder.Clear();
+                foreach (var renderer in batch.Renderers)
+                    _idOrder.Add((GetStableId(renderer), renderer));
+                _idOrder.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+                for (int i = 0; i < _idOrder.Count; ++i)
+                {
+                    batch.Renderers[i] = _idOrder[i].Renderer;
+                    batch.Ids.Add(_idOrder[i].Id);
+                }
+                _idOrder.Clear();
+
+                _batchCount += (uint)batch.Renderers.Count;
                 foreach (var renderer in batch.Renderers)
                 {
+                    _batched.Add(renderer);
                     if (!_history.TryGetValue(renderer, out var instance))
                     {
                         var matrix = renderer.localToWorldMatrix;
@@ -178,6 +218,17 @@ namespace UnityEngine.Rendering.Universal
 
                 _active.Add(batch);
             }
+
+            foreach (var pair in _renderers)
+            {
+                if (IsTraceable(pair.Value) && !_batched.Contains(pair.Value) &&
+                    _filters.TryGetValue(pair.Key, out var filter) && filter && filter.sharedMesh)
+                    _individual.Add((pair.Value, GetStableId(pair.Value)));
+            }
+
+            foreach (var renderer in _skinned.Values)
+                if (IsTraceable(renderer) && renderer.sharedMesh)
+                    _individual.Add((renderer, GetStableId(renderer)));
 
             _history.Clear();
             _materials.Clear();
@@ -195,9 +246,18 @@ namespace UnityEngine.Rendering.Universal
             _materials.Clear();
         }
 
+        private static bool IsTraceable(Renderer renderer)
+        {
+            return renderer && renderer.enabled && !renderer.forceRenderingOff && renderer.gameObject.activeInHierarchy &&
+                renderer.rayTracingMode != RayTracingMode.Off && renderer.shadowCastingMode != ShadowCastingMode.ShadowsOnly;
+        }
+
         private static int SelectLevel(MeshRenderer renderer, Mesh.LodSelectionCurve curve, int maxLevel,
             in LODParameters camera, float pixelScaleSquared)
         {
+            if (maxLevel <= 0)
+                return 0;
+
             var forced = renderer.forceMeshLod;
             if (forced >= 0)
                 return Mathf.Min(forced, maxLevel);
@@ -233,66 +293,80 @@ namespace UnityEngine.Rendering.Universal
             _order.Clear();
         }
 
-        private void AddRange(RayTracingAccelerationStructure rtas, Batch batch, int level, int start, int end)
+        private void AddRange(RayTracingAccelerationStructure rtas, Batch batch, int level, int start, int end, bool stableIds)
         {
             var config = batch.Config;
             config.meshLod = level;
-            if (start == 0 && end == batch.Instances.Count)
+            var instances = batch.Instances;
+            if (start != 0 || end != instances.Count)
             {
-                rtas.AddInstances(config, batch.Instances);
-                return;
+                _range.Clear();
+                for (var i = start; i < end; ++i)
+                    _range.Add(instances[i]);
+                instances = _range;
             }
 
-            _range.Clear();
-            for (var i = start; i < end; ++i)
-                _range.Add(batch.Instances[i]);
-            rtas.AddInstances(config, _range);
+            if (stableIds)
+                rtas.AddInstances(config, instances, id: batch.Ids[start]);
+            else
+                rtas.AddInstances(config, instances);
         }
 
         private void AddBatch(RayTracingAccelerationStructure rtas, Batch batch,
-            in LODParameters camera, float pixelScaleSquared)
+            in LODParameters camera, float pixelScaleSquared, bool stableIds)
         {
             var mesh = batch.Config.mesh;
             var maxLevel = mesh.lodCount - 1;
-            if (maxLevel <= 0)
+            if (maxLevel <= 0 && (!stableIds || batch.Ids[^1] - batch.Ids[0] == batch.Ids.Count - 1))
             {
-                rtas.AddInstances(batch.Config, batch.Instances);
+                AddRange(rtas, batch, 0, 0, batch.Instances.Count, stableIds);
                 return;
             }
 
             var curve = mesh.lodSelectionCurve;
-            if (batch.IsFoliage)
-                pixelScaleSquared *= _foliageErrorScale * _foliageErrorScale;
+            if (batch.IsAlphaTested)
+                pixelScaleSquared *= _alphaTestErrorScale * _alphaTestErrorScale;
 
             var start = 0;
             var level = SelectLevel(batch.Renderers[0], curve, maxLevel, camera, pixelScaleSquared);
             for (var i = 1; i < batch.Renderers.Count; ++i)
             {
                 var next = SelectLevel(batch.Renderers[i], curve, maxLevel, camera, pixelScaleSquared);
-                if (level == next)
+                if (level == next && (!stableIds || batch.Ids[i] == batch.Ids[i - 1] + 1))
                     continue;
 
-                AddRange(rtas, batch, level, start, i);
+                AddRange(rtas, batch, level, start, i, stableIds);
                 start = i;
                 level = next;
             }
 
-            AddRange(rtas, batch, level, start, batch.Instances.Count);
+            AddRange(rtas, batch, level, start, batch.Instances.Count, stableIds);
         }
 
         public void Apply(RayTracingAccelerationStructure rtas, ref RayTracingInstanceCullingConfig culling, int revision)
         {
-            var dirty = UpdateIndex(_filters) | UpdateIndex(_renderers);
+            var dirty = UpdateIndex(_filters) | UpdateIndex(_renderers) | UpdateIndex(_skinned);
             if (dirty || _revision != revision)
             {
                 Regroup(culling);
                 _revision = revision;
             }
 
-            if (_active.Count == 0)
-                return;
-
             var count = rtas.GetInstanceCount();
+            bool stableIds = count == _batchCount + _individual.Count && _nextId <= (1u << 20);
+            if (stableIds)
+            {
+                foreach (var (renderer, id) in _individual)
+                {
+                    if (!IsTraceable(renderer))
+                    {
+                        RestoreCulling(rtas, ref culling);
+                        return;
+                    }
+                    rtas.UpdateInstanceID(renderer, id);
+                }
+            }
+
             var frame = Time.frameCount;
             foreach (var batch in _active)
             {
@@ -325,7 +399,7 @@ namespace UnityEngine.Rendering.Universal
                 ? QualitySettings.meshLodThreshold * metric / camera.cameraPixelHeight
                 : 0f;
             foreach (var batch in _active)
-                AddBatch(rtas, batch, camera, pixelScale * pixelScale);
+                AddBatch(rtas, batch, camera, pixelScale * pixelScale, stableIds);
 
             if (rtas.GetInstanceCount() != count)
                 RestoreCulling(rtas, ref culling);

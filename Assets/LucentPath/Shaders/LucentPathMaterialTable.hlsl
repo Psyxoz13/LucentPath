@@ -10,7 +10,7 @@
 #define LUCENT_MATERIAL_ROW_FLAG_ROUGHNESS_FLOOR 8u
 #define LUCENT_MATERIAL_ROW_FLAG_COMPLEX 16u
 #define LUCENT_MATERIAL_ROW_FLAG_SUBSURFACE_USE_BASE_MAP 32u
-#define LUCENT_MATERIAL_ROW_FLAG_ENVIRONMENT 64u
+#define LUCENT_MATERIAL_ROW_FLAG_COVERAGE_RESOLVED 64u
 
 struct GpuMaterialRow
 {
@@ -136,29 +136,6 @@ LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialMo
     if (row.layersFlags.x != 0u)
         baseSample = SampleLucentAtlas(_LucentBaseAtlas, _LucentBaseAtlasMedium, _LucentBaseAtlasLarge,
             _LucentBaseAtlasMax, _LucentBaseAtlasLogSizes, row.layersFlags.x, uvBase, baseLod);
-    [branch]
-    if ((row.layersFlags.w & LUCENT_MATERIAL_ROW_FLAG_ENVIRONMENT) != 0u)
-    {
-        LucentResolvedMaterial environment = (LucentResolvedMaterial)0;
-        environment.materialModel = materialModel;
-        environment.baseColor = max(baseSample * row.baseColorFactor, 0.0);
-        environment.baseWeight = 1.0;
-        environment.alpha = 1.0;
-        environment.geometryOpacity = 1.0;
-        environment.specularColor = 1.0;
-        environment.specularWeight = row.specularColorWeight.w;
-        environment.specularRoughness = saturate(row.scalarsA.z);
-        environment.ior = ResolveMaterialIor(row.iors.x);
-        environment.thinWalled = (row.layersFlags.w & LUCENT_MATERIAL_ROW_FLAG_THIN_WALLED) != 0u;
-        environment.transmissionColor = saturate(row.transmissionColorWeight.rgb);
-        environment.transmissionWeight = row.transmissionColorWeight.w;
-        environment.transmissionDepth = row.conductorKTransmissionDepth.w;
-        environment.subsurfaceColor = saturate(row.subsurfaceColorWeight.rgb * baseSample.rgb);
-        environment.subsurfaceWeight = row.subsurfaceColorWeight.w;
-        environment.subsurfaceAnisotropy = row.iors.w;
-        return environment;
-    }
-
     float4 materialSample = 1.0;
     [branch]
     if (row.layersFlags.y != 0u)
@@ -228,6 +205,8 @@ LucentResolvedMaterial ResolveLucentMaterial(GpuMaterialRow row, uint materialMo
     m.subsurfaceAnisotropy = clamp(row.iors.w, -0.99, 0.99);
     m.emission = max(emissionSample * row.emissionFactorMetalness.rgb, 0.0);
     m.alpha = openPbr ? saturate(m.baseColor.a * row.coatExtrasOpacity.w) : saturate(m.baseColor.a);
+    if ((rowFlags & LUCENT_MATERIAL_ROW_FLAG_COVERAGE_RESOLVED) != 0u)
+        m.alpha = 1.0;
     m.geometryOpacity = m.alpha;
     m.thinWalled = (rowFlags & LUCENT_MATERIAL_ROW_FLAG_THIN_WALLED) != 0u;
 

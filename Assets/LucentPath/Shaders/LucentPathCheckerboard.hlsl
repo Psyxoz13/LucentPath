@@ -28,13 +28,18 @@ bool IsCheckerboardHistoryYoung(uint2 pixel)
         _CheckerboardHistoryMoments.Load(int3(pixel, 0)).z < (float)_CheckerboardFullRateHistoryFrames;
 }
 
-bool CheckerboardShadePixel(uint2 pixel)
+bool RequiresFullRateTransmission(float transmissionWeight)
+{
+    return transmissionWeight > 0.5;
+}
+
+bool CheckerboardShadePixel(uint2 pixel, float transmissionWeight)
 {
 #ifndef LUCENT_DXR_ONLY
     if (_AdaptiveWidth > 0)
         return _AdaptiveRead[AdaptivePixelSlot(pixel)] != 0u;
 #endif
-    if (_AdaptiveFullRate != 0 || _EnableCheckerboard == 0 || CheckerboardShadeThisFrame(pixel, _FrameParity))
+    if (RequiresFullRateTransmission(transmissionWeight) || _AdaptiveFullRate != 0 || _EnableCheckerboard == 0 || CheckerboardShadeThisFrame(pixel, _FrameParity))
         return true;
 
     if (_CheckerboardPromotionPhase > 0)

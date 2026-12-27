@@ -19,9 +19,9 @@
 
 ## Writing shaders
 
-1. Start from the closest working ShaderLab definition. Use **Default** for an OpenPBR surface, **Foliage** for cutout vegetation or **Water** for the water-specific path.
+1. Start from the closest working ShaderLab definition. Use **Default** for an OpenPBR surface, **Foliage** for cutout vegetation or **Water** for a procedurally animated dielectric.
 2. Keep the pass name `RayTracing` for LucentPath visibility. The DXR dispatch selects it explicitly through `SetRayTracingShaderPass`. Keep the hit program and its inputs compatible with the closest-hit implementation.
-3. Use the existing ShaderLab property identifiers for inputs already supported by the renderer. When adding an input that changes path-traced shading, follow the material data path below.
+3. Use the existing ShaderLab property identifiers for inputs already supported by the renderer. Use the bindings below for existing material data with different property names.
 4. Test one representative mesh in Game view before applying the shader to a full scene.
 
 | Entry point | Source |
@@ -31,6 +31,27 @@
 | Water surface | [WaterShader.shader](../Assets/LucentPath/Shaders/Materials/WaterShader.shader) |
 | DXR hit program | [DXRLucentPathMaterialClosestHit.hlsl](../Assets/LucentPath/Shaders/DXR/DXRLucentPathMaterialClosestHit.hlsl) |
 | DXR pass selection and dispatch | [DXRPathTracingRayGenPass.cs](../Assets/LucentPath/Scripts/RenderPipeline/DXR/DXRPathTracingRayGenPass.cs) |
+
+### Adding a material without renderer registration
+
+The material on the renderer supplies its shader. Keep the hidden Integer `_LucentMaterialIndex`, declare `_OpenPbrBaseWeight` for OpenPBR and compile the common closest-hit include in the `RayTracing` pass. The material table and all guide consumers use the same material index. A forward pass alone cannot supply DXR hits. A shader referenced only by runtime code also needs a build dependency, for example a material in an included scene.
+
+Canonical float, vector, texture and color properties take priority. For a different property name, put the canonical name in the SubShader tags and the source property in the tag value. Scalars also support `OneMinus` and `Signed` for the complement and bipolar mapping of a clamped unit interval. Texture aliases also select the scale and offset of the source map. Match the names used in the hit pass. Examples from Water and Foliage follow.
+
+```shaderlab
+Tags
+{
+    "_OpenPbrTransmissionColor" = "_WaterColor"
+    "_OpenPbrTransmissionWeight" = "OneMinus:_WaterTurbidity"
+    "_OpenPbrSubsurfaceScatterAnisotropy" = "Signed:_LeafForwardFraction"
+}
+```
+
+Boolean tag values are compared case-insensitively. Property identifiers are case-sensitive. The tags describe CPU uploads. The shader must expose matching values to DXR for transmission, cutout and thin walls. Keep coverage and geometry consistent with the forward pass. `LucentCoverageResolved` set to `True` means a surviving hit has unit opacity. Use `LucentInstancing` set to `True` only with the `INSTANCING_ON` variant and previous transforms. Otherwise the normal renderer path handles the mesh. The alpha-test queue selects the finer mesh LOD threshold.
+
+Define `LUCENT_MODIFY_NORMAL` as a function taking a world-space normal and hit position and returning a normalized world-space normal. Define `LUCENT_NO_TEXTURES` to skip footprint and normal-map evaluation and `LUCENT_NO_COVERAGE` for a shader without alpha tests or stochastic coverage. Set `LucentAnimated` to `True` for time-dependent shading so animated frames use motion-validated accumulation even with a static transform. Animated normals do not move the mesh. Actual geometry deformation requires matching ray-tracing geometry and previous positions. Additional scattering models outside the existing closure set still require integrator support.
+
+[Unity 6000.7 Material.GetTag](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Material.GetTag.html) · [ShaderLab tags](https://docs.unity3d.com/6000.0/Documentation/Manual/SL-SubShaderTags.html) · [DXR HLSL](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html) · [OpenPBR](https://academysoftwarefoundation.github.io/OpenPBR/) · [NVIDIA NRD guides](https://github.com/NVIDIA-RTX/NRD)
 
 ## Material data path
 

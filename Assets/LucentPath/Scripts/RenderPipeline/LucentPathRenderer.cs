@@ -500,11 +500,13 @@ namespace LucentPath.Rendering
                 _denoise.Dispatch(cmd, state, groupsX, groupsY, useReblur ? state.Reblur : null);
             }
 
-            bool referenceEligible = (useNativeTaaJitter || accumulateDlss) && !rtasCullingResults.transformsChanged;
+            bool historyEligible = useNativeTaaJitter || accumulateDlss;
 #if UNITY_EDITOR
-            referenceEligible &= state.LastEditorInvalidationVersion == editorInvalidationVersion;
+            historyEligible &= state.LastEditorInvalidationVersion == editorInvalidationVersion;
 #endif
-            int referenceSceneSignature = referenceEligible
+            bool animatedShading = Application.isPlaying && Time.deltaTime > 0f && _materialTable.HasAnimatedMaterials;
+            bool referenceEligible = historyEligible && !rtasCullingResults.transformsChanged && !animatedShading;
+            int referenceSceneSignature = historyEligible
                 ? HashCode.Combine(taaLightConfiguration, _materialTable.Revision, _skyboxBaker.Revision,
                     RenderSettings.skybox != null, RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor,
                     RenderSettings.ambientGroundColor)
@@ -557,11 +559,11 @@ namespace LucentPath.Rendering
                     presentationSource = state.DlssOutput;
             }
 
-            if (accumulateDlss && dlssSucceeded && !resetHistory && referenceEligible &&
+            if (accumulateDlss && dlssSucceeded && !resetHistory && historyEligible &&
                 state.IsLastPresentationUsedDlss && state.DlssSceneSignature == referenceSceneSignature)
             {
                 _cameraResources.EnsureDlssHistory(state);
-                if (state.LastViewProj.Equals(nonJitteredViewProj))
+                if (referenceEligible && state.LastViewProj.Equals(nonJitteredViewProj))
                 {
                     _kernels.DispatchDlssStationaryResolve(cmd, state);
                 }
@@ -591,11 +593,12 @@ namespace LucentPath.Rendering
                 bool hasTaaHistory = state.IsValid && state.IsLastPresentationUsedTaa;
                 if (!state.UsesAdaptiveCoverage && state.TaaSubpixelOwners != null)
                     _pathTracingRayGen.DispatchTaaCoverage(cmd, state);
-                bool sceneHistoryMatches = hasTaaHistory && referenceEligible && state.TaaReferenceSceneSignature == referenceSceneSignature;
+                bool signatureMatches = hasTaaHistory && historyEligible && state.TaaReferenceSceneSignature == referenceSceneSignature;
+                bool sceneHistoryMatches = signatureMatches && referenceEligible;
                 if (!sceneHistoryMatches)
                     state.TaaReferenceSample = -1;
                 state.TaaReferenceSceneSignature = referenceSceneSignature;
-                bool stationaryTaaCamera = useNativeTaaJitter && hasTaaHistory &&
+                bool stationaryTaaCamera = useNativeTaaJitter && signatureMatches &&
                     state.LastViewProj.Equals(nonJitteredViewProj) && !state.PointLightConfigurationChanged;
 
                 taaSucceeded = _kernels.DispatchTaa(cmd, state, state.Result, state.FilterPing,

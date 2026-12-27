@@ -50,6 +50,7 @@ Texture2D<float4> _ReflectionGuide1;
 Texture2D<float4> _TransmissionGuide1;
 Texture2D<float4> _MCDirectLighting;
 Texture2D<float4> _MCIndirectLighting;
+Texture2D<float4> _AliasTransmissionSignal;
 Texture2D<float4> _FrameEmissionSum;
 Texture2D<float4> _PrimaryDiffuseAlbedo;
 Texture2D<float4> _PrimarySpecularF0;
@@ -95,6 +96,12 @@ float ComputeDlssLuminance(float3 color)
     return dot(max(color, 0.0), float3(0.2126, 0.7152, 0.0722));
 }
 
+float DlssMotionMismatch(float2 difference)
+{
+    float2 overlap = saturate(1.0 - abs(difference * float2(_Width, _Height)));
+    return 1.0 - overlap.x * overlap.y;
+}
+
 void BuildDlssInputs(int2 pixel, float4 primaryGuide, out float2 motion, out float biasColorMask)
 {
     int3 coord = int3(pixel, 0);
@@ -106,8 +113,13 @@ void BuildDlssInputs(int2 pixel, float4 primaryGuide, out float2 motion, out flo
         transmissionGuide.z != primaryGuide.z && any(transmissionGuide.xy != 0.0);
     motion = transmitted ? transmissionGuide.xy : primaryGuide.xy;
     float2 reflectedMotion = _ReflectionGuide1.Load(coord).xy;
-    float2 overlap = saturate(1.0 - abs((reflectedMotion - motion) * float2(_Width, _Height)));
-    biasColorMask = saturate(secondaryWeight / totalWeight) * (1.0 - overlap.x * overlap.y);
+    float3 transmission = _AliasTransmissionSignal.Load(coord).rgb * max(_PrimaryTransmissionTint.Load(coord).rgb, 0.01);
+    float transmissionWeight = min(secondaryWeight, ComputeDlssLuminance(transmission));
+    float reflectionWeight = secondaryWeight - transmissionWeight;
+    float mismatch = reflectionWeight * DlssMotionMismatch(reflectedMotion - motion)
+        + surfaceWeight * DlssMotionMismatch(primaryGuide.xy - motion)
+        + transmissionWeight * DlssMotionMismatch(transmissionGuide.xy - motion);
+    biasColorMask = saturate(mismatch / totalWeight);
 }
 
 bool IsFiniteFloat2(float2 value)
