@@ -73,14 +73,10 @@ struct Ray
     float maxDistance;
 };
 
-#define LUCENT_SHADOW_GUIDE_WORK (1u << 31u)
-
 struct GpuShadowWork
 {
     uint pathIndex;
     uint flags;
-    float4 guide0;
-    float2 motion;
 };
 
 struct Hit

@@ -28,7 +28,7 @@ RenderGraph owns simple and complex indices, delta hits (48 bytes per internal p
 
 The light uploader compares the active rows with the last GPU upload before updating light data, directional indices and total power.
 
-The SRP submits cameras sequentially on the graphics queue. Path state, shadow work, distance and stored hits share one set of buffers sized for the largest internal pixel count among retained cameras. These buffers cost 164 bytes per pixel. Each camera keeps its own temporal histories. Concurrent camera execution would require synchronization or separate buffers.
+The SRP submits cameras sequentially on the graphics queue. Path state, shadow work, distance and stored hits share one set of buffers sized for the largest internal pixel count among retained cameras. These buffers cost 132 bytes per pixel (64 + 8 + 4 + 56). Each camera keeps its own temporal histories. Concurrent camera execution would require synchronization or separate buffers.
 
 [Unity 6000.7 AddInstances](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.RayTracingAccelerationStructure.AddInstances.html) · [Unity 6000.7 Submit](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.ScriptableRenderContext.Submit.html) · [Unity ComputeBuffer.SetData](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/ComputeBuffer.SetData.html) · [UnityCsReference RTAS](https://github.com/Unity-Technologies/UnityCsReference/blob/master/Runtime/Export/Graphics/RayTracingAccelerationStructure.bindings.cs) · [DXR HLSL InstanceID](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#instanceid) · [NVIDIA Wavefront Path Tracing](https://research.nvidia.com/publication/2013-07_megakernels-considered-harmful-wavefront-path-tracing-gpus)
 
@@ -79,7 +79,7 @@ A queue slot identifies work. The path index stored in that slot identifies the 
 
 [CSCompactPaths](../Assets/LucentPath/Shaders/Passes/LucentPathPass_CompactPaths.compute) rejects inactive paths, appends the remaining indices to the continuation queue and classifies hits into simple and complex material queues. `CSBuildShadeArgs` converts counts to indirect compute arguments. Splitting the work lets simple materials execute a smaller shader variant.
 
-On the compact main plane, `RayGenPrimaryLighting` reads the active list and evaluates first-vertex direct lighting. Later vertices and the initial shading of reflection planes use `CSShadeNee` in two material queues, then `RayGenCoverageLighting` consumes shadow work. An entry can carry guide data or request another lighting evaluation. Without compaction the renderer dispatches coverage lighting and advance directly over the image.
+On the compact main plane, `RayGenPrimaryLighting` reads the active list and evaluates first-vertex direct lighting. Later vertices and the initial shading of reflection planes use `CSShadeNee` in two material queues, then `RayGenCoverageLighting` consumes shadow work. Each entry holds a path index and the wave sampling flags. A blocker guide request requires DXR replay before any signal is committed. Shadow AnyHit reads the pixel from payload g3/g4 before closest hit replaces them with UVs. Coverage owner rays use distance-only closest hit with ordinary coverage rules. Without compaction the renderer dispatches coverage lighting and advance directly over the image.
 
 The two [shade kernels](../Assets/LucentPath/Shaders/Passes/LucentPathPass_Shade.compute) share [LightAdvanceBody](../Assets/LucentPath/Shaders/LucentPathPass_LightAdvance.hlsl) through compile-time variants.
 
@@ -88,7 +88,9 @@ The two [shade kernels](../Assets/LucentPath/Shaders/Passes/LucentPathPass_Shade
 
 `RayGenMain` traces the next segment. A miss can contribute environment radiance. A surface hit can contribute emission and leave an active path for another shading pass. Look at [terminal handling](../Assets/LucentPath/Shaders/LucentPathPass_IntersectResolveCommon.hlsl) before changing the final bounce. The last intersection can still contribute even when there is no subsequent shading dispatch.
 
-**State writes.** Most active continuations reach a surface with the same transport state they had when the ray was launched. LucentPath can leave that state in place while updating the hit. Inactive paths must publish their flags. The dielectric medium can attenuate throughput, and the rear reflection exit can change flags at depth two. Those cases and depth zero retain the store. A new mutation inside `DxrTraceAndResolveBounce` must be reflected in the write condition.
+**Continuation reads.** RayGenMain loads one PackedPathState and uses its ray fields directly. It unpacks the other fields after TraceRay. Check live registers in a GPU capture before assuming a reduction in spills.
+
+**State writes.** Most active continuations reach a surface with the same transport state they had when the ray was launched. LucentPath can leave that state in place while updating the hit. Inactive paths must publish their flags. The dielectric medium can attenuate throughput, and the rear reflection exit can change flags at depth two. Those cases and depth zero retain the store. A new mutation inside `DxrResolveBounce` must be reflected in the write condition.
 
 ### 3. Account for direct lighting
 
@@ -145,3 +147,5 @@ Unity DLSS receives the primary depth and can use a valid nonzero motion vector 
 - [PBRT, a better path tracer](https://pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer) derives the MIS terms for direct lighting and emitter hits.
 - [Unity 6000.6 DispatchRays](https://docs.unity.com/en-us/engine/6000.6/script-reference/unityengine/rendering/commandbuffer/dispatchrays), the [DXR specification](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html) and [HLSL wave intrinsics](https://github.com/microsoft/DirectXShaderCompiler/wiki/Wave-Intrinsics) describe the execution model.
 - [NVIDIA RTXPT design](https://github.com/NVIDIA-RTX/RTXPT/blob/main/Docs/Design.md) and [NRD integration](https://github.com/NVIDIA-RTX/NRD) provide reference implementations for comparison. Their buffer layouts and guide conventions differ from LucentPath's.
+
+[Unity 6000.7 DispatchRays](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.CommandBuffer.DispatchRays.html) · [DXR HLSL](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html) · [NVIDIA, path tracing performance](https://github.com/NVIDIA-RTX/Whitepapers/blob/main/pt_performance_whitepaper/README.md) · [Microsoft, TraceRay](https://github.com/microsoft/DirectX-Graphics-Samples/blob/master/Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingSimpleLighting/Raytracing.hlsl)

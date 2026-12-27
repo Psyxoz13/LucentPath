@@ -60,11 +60,13 @@ RWStructuredBuffer<GpuStoredHit> _HitGBuffer;
 
 bool PathIsSimpleMaterial(GpuStoredHit stored)
 {
-    uint model = stored.materialModel;
+    uint flags;
+    uint model;
+    _LucentUnpackFlagsMaterial(stored.flagsMaterial, flags, model);
     if (model == LUCENT_HIT_MATERIAL_CONDUCTOR || model == LUCENT_HIT_MATERIAL_DIELECTRIC || model == LUCENT_HIT_MATERIAL_THIN_DIELECTRIC)
         return false;
 
-    GpuMaterialRow row = LoadLucentMaterialRow(stored.materialIndex);
+    GpuMaterialRow row = LoadLucentMaterialRow(StoredHitMaterialIndex(stored));
     return (row.layersFlags.w & LUCENT_MATERIAL_ROW_FLAG_COMPLEX) == 0u;
 }
 
@@ -87,7 +89,7 @@ void WriteShadeBucketArgs(uint count, uint baseIndex)
     uint gx = min(max(groups, 1u), 65535u);
     uint gy = (groups + gx - 1u) / gx;
     _DispatchArgs[baseIndex + 0u] = gx;
-    _DispatchArgs[baseIndex + 1u] = max(gy, 1u);
+    _DispatchArgs[baseIndex + 1u] = gy;
     _DispatchArgs[baseIndex + 2u] = 1u;
     _DispatchArgs[baseIndex + 3u] = gx * 64u;
 }

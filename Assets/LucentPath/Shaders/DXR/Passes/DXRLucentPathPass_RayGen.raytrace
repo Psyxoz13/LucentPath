@@ -135,7 +135,7 @@ int _GuidingDebug;
 #include "Assets/LucentPath/Shaders/LucentPathPass_LightAdvance.hlsl"
 #include "Assets/LucentPath/Shaders/LucentPathPass_IntersectResolveCommon.hlsl"
 
-RayPayload TraceScene(float3 origin, float3 direction, float tMin, float tMax, uint rayFlags, uint rayType)
+RayPayload TraceScene(float3 origin, float3 direction, float tMin, float tMax, uint rayFlags, uint rayType, uint payloadFlags = 0u)
 {
     RayDesc ray;
     ray.Origin = origin;
@@ -145,6 +145,7 @@ RayPayload TraceScene(float3 origin, float3 direction, float tMin, float tMax, u
 
     RayPayload payload;
     InitRayPayloadMiss(payload, tMax, rayType);
+    payload.g6 |= payloadFlags;
 
     TraceRay(
         _RayTracingAccelerationStructure,
@@ -634,7 +635,7 @@ float4 DxrTraceCoverage(int2 pixel, int2 size)
     {
         float2 uv = (float2(pixel) + 0.5 + TaaSubpixelOffsets[i]) / float2(size);
         Ray ray = GenerateCameraRayFromUv(uv, _InvNonJitteredViewProjMatrix);
-        RayPayload hit = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u);
+        RayPayload hit = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 0u, LUCENT_PAYLOAD_DISTANCE_ONLY);
         owners[i] = GetRayPayloadHit(hit) != 0u ? float(GetRayPayloadInstanceId(hit)) : -1.0;
     }
     return owners;
@@ -1024,21 +1025,18 @@ void RecordReblurFirstHit(uint2 pixel, Ray ray, Hit hit, PathState state)
         _ReblurFirstHitDistance[pixel] = float2(0.0, distance);
 }
 
-void DxrTraceAndResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState state, out Hit hit, out GpuSurfaceHit surfaceHit)
+void DxrResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState state, RayPayload payload)
 {
     Ray ray = GetPathRay(state);
-    RayPayload payload = TraceScene(ray.origin, ray.direction, _SurfaceBias, max(ray.maxDistance, EPSILON), RAY_FLAG_NONE, 1u);
-    hit = CreateHitFromPayload(payload);
+    Hit hit = CreateHitFromPayload(payload);
     RecordReblurFirstHit(pixelIndex, ray, hit, state);
-    surfaceHit = UnpackHitPayload(payload, ray.origin, ray.direction);
-
+    GpuSurfaceHit surfaceHit;
     if (hit.didHit != 0u)
     {
+        surfaceHit = UnpackHitPayload(payload, ray.origin, ray.direction);
         WriteMaterialCache(surfaceHit, payload);
-    }
-
-    if (hit.didHit != 0u)
         _PathDistances[pathIndex] = _PathDistances[pathIndex] + hit.t;
+    }
 
     if (ResolveBsdfSampledAnalyticLightTerminal(pixelIndex, ray, hit, state))
         return;
@@ -1088,7 +1086,9 @@ void StartDeltaReflectionPlanePath(uint2 pixelIndex, uint pathIndex, RayPayload 
         return;
     }
 
-    DxrTraceAndResolveBounce(pixelIndex, pathIndex, state, hit, surfaceHit);
+    Ray nextRay = GetPathRay(state);
+    RayPayload nextPayload = TraceScene(nextRay.origin, nextRay.direction, _SurfaceBias, max(nextRay.maxDistance, EPSILON), RAY_FLAG_NONE, 1u);
+    DxrResolveBounce(pixelIndex, pathIndex, state, nextPayload);
 }
 
 void TraceSecondDeltaVertex(uint pathIndex, inout PathState state)
@@ -1305,15 +1305,6 @@ void RayGenCoverageLighting()
         GpuShadowWork work = _ShadowWork[pixel.x];
         pathIndex = work.pathIndex;
         pixel = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
-        if ((work.flags & LUCENT_SHADOW_GUIDE_WORK) != 0u)
-        {
-            uint instanceId = work.flags & ~LUCENT_SHADOW_GUIDE_WORK;
-            _ShadowGuide0[pixel] = work.guide0;
-            _ShadowGuide1[pixel] = float4(work.motion, (float)instanceId, 0.0);
-            _ShadowGuide2[pixel].x = GUIDE_PATH_KIND_SHADOW_BLOCKER;
-            _FrameShadowSum[pixel].x += 1.0;
-            return;
-        }
         _replaySampleFlags = work.flags;
     }
     else
@@ -1348,11 +1339,10 @@ void RayGenMain()
     if (!HasActivePath(pathIndex))
         return;
 
-    PathState state = UnpackPathState(_PathStates[pathIndex]);
-
-    Hit hit;
-    GpuSurfaceHit surfaceHit;
-    DxrTraceAndResolveBounce(pixelIndex, pathIndex, state, hit, surfaceHit);
+    PackedPathState packed = _PathStates[pathIndex];
+    RayPayload payload = TraceScene(packed.rayOrigin, packed.rayDirection, _SurfaceBias, max(packed.maxDistance, EPSILON), RAY_FLAG_NONE, 1u);
+    PathState state = UnpackPathState(packed);
+    DxrResolveBounce(pixelIndex, pathIndex, state, payload);
     if (!IsPathActive(state) || state.depth == 0u || IsInsideDielectricVolume(state) ||
         (_PathPlane == PATH_PLANE_SECOND_DELTA_REFLECTION && state.depth == 2u))
         StorePathState(pathIndex, state);

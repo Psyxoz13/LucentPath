@@ -338,8 +338,8 @@ bool TraceSystemShadowHit(uint2 pixel, Ray shadowRay, bool writeShadowGuide)
     rayDesc.TMax = max(shadowRay.maxDistance, EPSILON);
 
     RayPayload payload;
-    InitRayPayloadMiss(payload, rayDesc.TMax, 1u);
-    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY | LUCENT_PAYLOAD_SHADOW;
+    InitShadowPayload(payload, rayDesc.TMax, pixel);
+    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY;
 
     TraceRay(
         _RayTracingAccelerationStructure,
@@ -448,8 +448,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
         rayDesc.TMax = remaining;
 
         RayPayload payload;
-        InitRayPayloadMiss(payload, remaining, 1u);
-        payload.g6 |= LUCENT_PAYLOAD_SHADOW;
+        InitShadowPayload(payload, remaining, pixel);
 
         TraceRay(
             _RayTracingAccelerationStructure,
@@ -563,9 +562,6 @@ int _MaterialCacheCapacity;
 
 #if defined(LUCENT_CLASSIFY_SHADOWS)
 static bool _needsShadowReplay = false;
-static float4 _pendingBlocker = 0.0;
-static uint _pendingInstance = 0u;
-static float3 _pendingPosition = 0.0;
 static uint _pendingChannel = 0u;
 static float _pendingVisibility = 0.0;
 
@@ -619,11 +615,7 @@ float3 TraceShadowTransmission(uint2 pixel, Ray shadowRay, bool allowRefractiveT
         return 0.0;
     }
     if (writeShadowGuide)
-    {
-        _pendingBlocker = float4(ray.Direction, 1.0);
-        _pendingPosition = ray.Origin + ray.Direction * query.CommittedRayT();
-        _pendingInstance = instanceId;
-    }
+        _needsShadowReplay = true;
     return 0.0;
 }
 #endif
@@ -984,7 +976,7 @@ void EstimateAnalyticDirectLightingRis(
 }
 
 #if defined(LUCENT_PATH_SHADOW_DIELECTRIC_TRACERAY)
-bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out float hitT)
+bool TraceSurfelClosestHit(uint2 pixel, float3 origin, float3 dir, out uint instanceId, out float hitT)
 {
     RayDesc ray;
     ray.Origin = origin;
@@ -992,15 +984,15 @@ bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out f
     ray.TMin = max(_SurfaceBias, EPSILON);
     ray.TMax = max(_BounceMaxDistance, EPSILON);
     RayPayload payload;
-    InitRayPayloadMiss(payload, ray.TMax, 1u);
-    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY | LUCENT_PAYLOAD_SHADOW;
+    InitShadowPayload(payload, ray.TMax, pixel);
+    payload.g6 |= LUCENT_PAYLOAD_DISTANCE_ONLY;
     TraceRay(_RayTracingAccelerationStructure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xFF, 0, 1, 0, ray, payload);
     instanceId = GetRayPayloadInstanceId(payload);
     hitT = GetRayPayloadHitDistance(payload);
     return GetRayPayloadHit(payload) != 0u;
 }
 #else
-bool TraceSurfelClosestHit(float3 origin, float3 dir, out uint instanceId, out float hitT)
+bool TraceSurfelClosestHit(uint2 pixel, float3 origin, float3 dir, out uint instanceId, out float hitT)
 {
     instanceId = 0u;
     hitT = 0.0;
@@ -1074,7 +1066,7 @@ void EstimateSurfelDirectLighting(
     Ray surfelRay = SpawnRayFromSurface(surface.interaction, dir);
     uint hitInstance;
     float hitT;
-    if (!TraceSurfelClosestHit(surfelRay.origin, dir, hitInstance, hitT))
+    if (!TraceSurfelClosestHit(pixel, surfelRay.origin, dir, hitInstance, hitT))
         return;
 
     float3 radiance = SurfelGuideEmissionForInstance(surface.position, hitInstance);
@@ -1116,6 +1108,10 @@ void EstimateDistantDirectLighting(
     reflectionContribution = 0.0;
     transmissionContribution = 0.0;
 
+#if defined(LUCENT_CLASSIFY_SHADOWS)
+    if (_needsShadowReplay)
+        return;
+#endif
     if (_DistantLightCount <= 0 || SelectableLobeCount(set) == 0u)
     {
         return;

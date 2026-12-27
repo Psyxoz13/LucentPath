@@ -88,7 +88,7 @@ uint2 PathReuseCellAddress(GpuStoredHit hit)
     float3 normal = _LucentUnpackOct32(hit.packedNormalsRoughAnisoTangent.z);
     uint3 normalBin = (uint3)round(saturate(normal * 0.5 + 0.5) * 8.0);
     uint packedNormal = normalBin.x | (normalBin.y << 4u) | (normalBin.z << 8u);
-    uint surfaceKey = SpatialHashCell(uint3(hit.instanceId, hit.materialIndex, packedNormal), 0x7d2ab1e5u);
+    uint surfaceKey = SpatialHashCell(uint3(StoredHitInstanceId(hit), StoredHitMaterialIndex(hit), packedNormal), 0x7d2ab1e5u);
     uint3 cell = asuint(SpatialHashCellCoord(hit.positionPacked.xyz, PathReuseCellSize));
     uint hash = SpatialHashCell(cell, surfaceKey);
     return uint2(hash & (PathReuseCellCount - 1u), SpatialHashPcg(hash ^ 0x4ea12cd3u));

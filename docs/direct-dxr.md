@@ -4,6 +4,21 @@
 
 **Совместный прямой запуск ускорил медианный GPU-кадр на 0,65 мс в статике и на 1,66 мс в движении.** На M1 обнаружены отклонения до одного шага FP16, на F0 — до девяти. Сохранение качества и эквивалентность трассировки пока не доказаны. Оба участка оставлены на штатном пути. Для дальнейшей проверки приоритет у M1 из-за большего самостоятельного выигрыша и меньших отклонений.
 
+## Контроль после перехода на SRP · edb17e6 с оптимизацией Replay
+
+В изолированной копии Unity 6000.7.1f1 на RTX 5070, D3D12 проверены Car и Kitchen в движении. В каждой сцене два кадра с выходом 960×540 в DLSS RR и один при 1920×1080 в Native Adaptive + Checkerboard. Внутри кадра сохранены и восстановлены семь текстур перед повторным запуском M1 по тому же активному списку. Во всех списках глубина равна единице.
+
+| Сцена и режим | Активные пути по кадрам | Различные компоненты Surface / Reflection |
+|---|---|---|
+| Car RR | 204569, 204393 | 1 / 0, 3 / 0 |
+| Kitchen RR | 228535, 228478 | 0 / 0, 1 / 1 |
+| Car Native | 1227133 | 14 / 4 |
+| Kitchen Native | 925246 | 9 / 3 |
+
+Максимум 1 ULP FP16. Transmission, Shadow и три направляющие совпали побитово, NaN, Inf и изменений вне активного списка нет. Замеры M1 сделаны до заключительной правки загрузки PackedPathState в RayGenMain. Источник различий до округления не установлен. Это проверка двух способов освещения на изменённой версии, без изоляции всех типов материалов и guiding. Прямой M1 в рендерере выключен. Для теней AnyHit теперь получает координаты пикселя из g3/g4. Упоминания зависимости от номера запуска ниже относятся к исходному эксперименту.
+
+[Unity 6000.7 DispatchRays](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Rendering.CommandBuffer.DispatchRays.html) · [DXR HLSL](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html) · [NVIDIA, path tracing performance](https://github.com/NVIDIA-RTX/Whitepapers/blob/main/pt_performance_whitepaper/README.md) · [Microsoft, TraceRay](https://github.com/microsoft/DirectX-Graphics-Samples/blob/master/Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingSimpleLighting/Raytracing.hlsl)
+
 ## Что именно сравнивалось
 
 - **M1** — первое освещение после RayGenMain на основной плоскости. **F0** — начальное освещение первой отражающей плоскости после RayGenDeltaReflectionPlane. Нулевой индекс F0 обозначает место запуска внутри ветви.

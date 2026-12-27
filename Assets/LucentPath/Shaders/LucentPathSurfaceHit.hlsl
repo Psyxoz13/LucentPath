@@ -35,34 +35,36 @@ struct GpuSurfaceHit
 
 struct GpuStoredHit
 {
-    uint   flags;
+    uint   flagsMaterial;
     float  t;
-    uint   materialModel;
-    uint   instanceId;
+    uint   instanceMaterial;
+    uint   reserved;
 
     float4 positionPacked;
     uint4  packedNormalsRoughAnisoTangent;
 
     float2 uv;
-    uint   materialIndex;
-    uint   reserved;
 };
+
+uint StoredHitInstanceId(GpuStoredHit hit)
+{
+    return hit.instanceMaterial & 0xFFFFFu;
+}
+
+uint StoredHitMaterialIndex(GpuStoredHit hit)
+{
+    return hit.instanceMaterial >> 20u;
+}
 
 GpuStoredHit PackStoredHit(GpuSurfaceHit hit)
 {
-    uint flags;
-    uint materialModel;
-    _LucentUnpackFlagsMaterial(hit.flagsMaterial, flags, materialModel);
-
     GpuStoredHit stored;
-    stored.flags = flags;
+    stored.flagsMaterial = hit.flagsMaterial;
     stored.t = hit.t;
-    stored.materialModel = materialModel;
-    stored.instanceId = hit.instanceId;
+    stored.instanceMaterial = (hit.instanceId & 0xFFFFFu) | (hit.materialIndex << 20u);
     stored.positionPacked = hit.positionPacked;
     stored.packedNormalsRoughAnisoTangent = hit.packedNormalsRoughAnisoTangent;
     stored.uv = hit.uv;
-    stored.materialIndex = hit.materialIndex;
     stored.reserved = 0u;
     return stored;
 }
@@ -70,14 +72,14 @@ GpuStoredHit PackStoredHit(GpuSurfaceHit hit)
 GpuSurfaceHit UnpackStoredHit(GpuStoredHit stored)
 {
     GpuSurfaceHit hit;
-    hit.flagsMaterial = _LucentPackFlagsMaterial(stored.flags, stored.materialModel);
+    hit.flagsMaterial = stored.flagsMaterial;
     hit.t = stored.t;
-    hit.instanceId = stored.instanceId;
+    hit.instanceId = StoredHitInstanceId(stored);
     hit.positionPacked = stored.positionPacked;
     hit.packedNormalsRoughAnisoTangent = stored.packedNormalsRoughAnisoTangent;
     hit.prevPosition = float3(0.0, 0.0, 0.0);
     hit.uv = stored.uv;
-    hit.materialIndex = stored.materialIndex;
+    hit.materialIndex = StoredHitMaterialIndex(stored);
     return hit;
 }
 

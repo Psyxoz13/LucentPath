@@ -7,10 +7,10 @@ namespace LucentPath.Rendering
     [StructLayout(LayoutKind.Sequential)]
     internal struct GpuStoredHit
     {
-        public uint Flags;
+        public uint FlagsMaterial;
         public float T;
-        public uint MaterialModel;
-        public uint InstanceId;
+        public uint InstanceMaterial;
+        public uint Reserved;
 
         public Vector4 PositionPacked;
 
@@ -20,8 +20,6 @@ namespace LucentPath.Rendering
         public uint PackedNormalsRoughAnisoTangentW;
 
         public Vector2 Uv;
-        public uint MaterialIndex;
-        public uint Reserved;
     }
 #pragma warning restore 0649
 }

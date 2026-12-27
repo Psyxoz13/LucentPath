@@ -272,7 +272,7 @@ void AnyHitMain(inout RayPayload payload : SV_RayPayload, AttributeData attribut
     else
     {
         float coverage = GetLucentPathRayTracingBaseAlpha(attributes);
-        uint2 index = DispatchRaysIndex().xy;
+        uint2 index = (payload.g6 & LUCENT_PAYLOAD_SHADOW) != 0u ? uint2(payload.g3, payload.g4) : DispatchRaysIndex().xy;
         uint seed;
         Hash_Tchou_2_1_uint(uint2(index.x ^ asuint(RayTCurrent()) ^ PrimitiveIndex(), index.y ^ (uint)_LucentPixelSpread.z), seed);
         if (float(seed >> 8u) * (1.0 / 16777216.0) >= coverage)

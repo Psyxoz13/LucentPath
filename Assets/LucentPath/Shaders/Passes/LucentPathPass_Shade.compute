@@ -100,21 +100,13 @@ void CSShadeNee(uint3 id : SV_DispatchThreadID)
 #endif
     LightAdvanceBody(pixel, state, hit, surfaceHit, stored.reserved, false);
 #if defined(LUCENT_CLASSIFY_SHADOWS)
-    bool publishGuide = !_needsShadowReplay && _pendingBlocker.w > 0.0;
-    bool enqueue = _needsShadowReplay || publishGuide;
+    bool enqueue = _needsShadowReplay;
     uint slot = LucentWaveAppendSlot(_ShadowReplayArgs, 0u, enqueue);
     if (enqueue)
     {
         GpuShadowWork work = (GpuShadowWork)0;
         work.pathIndex = pathIndex;
         work.flags = _replaySampleFlags;
-        if (publishGuide)
-        {
-            float2 uv = RemoveCameraJitterFromUv((float2(pixel) + 0.5) / float2(_Width, _Height));
-            work.flags = LUCENT_SHADOW_GUIDE_WORK | _pendingInstance;
-            work.guide0 = float4(-_pendingBlocker.xyz, GetSystemShadowHistoryViewDepth(_pendingPosition));
-            work.motion = uv - ProjectSystemShadowHistoryWorldToUv(_pendingPosition);
-        }
         _ShadowWork[slot] = work;
     }
 #endif

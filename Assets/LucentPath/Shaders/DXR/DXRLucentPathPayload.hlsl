@@ -81,6 +81,14 @@ void InitRayPayloadMiss(inout RayPayload payload, float hitDistance, uint rayTyp
     payload.g8 = 0u;
 }
 
+void InitShadowPayload(out RayPayload payload, float hitDistance, uint2 pixel)
+{
+    InitRayPayloadMiss(payload, hitDistance, 1u);
+    payload.g6 |= LUCENT_PAYLOAD_SHADOW;
+    payload.g3 = pixel.x;
+    payload.g4 = pixel.y;
+}
+
 void InitRayPayloadVisibility(inout RayPayload payload, float hitDistance, uint rayType)
 {
     InitRayPayloadMiss(payload, hitDistance, rayType);

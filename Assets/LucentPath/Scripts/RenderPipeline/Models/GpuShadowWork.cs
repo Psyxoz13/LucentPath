@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using UnityEngine;
 
 namespace LucentPath.Rendering
 {
@@ -9,7 +8,5 @@ namespace LucentPath.Rendering
     {
         public uint PathIndex;
         public uint Flags;
-        public Vector4 Guide0;
-        public Vector2 Motion;
     }
 }
