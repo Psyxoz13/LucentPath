@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 namespace LucentPath.Rendering.Settings
 {
@@ -22,6 +23,13 @@ namespace LucentPath.Rendering.Settings
         RawSurfaceFrame = 15
     }
 
+    public enum PathRouletteTiming
+    {
+        AfterNextHit = 0,
+        EarlySecondary = 1,
+        EarlyDiffuseAndSecondary = 2
+    }
+
     [Serializable]
     public class PathTracingSettings
     {
@@ -29,10 +37,17 @@ namespace LucentPath.Rendering.Settings
             DebugVisualizationMode != LucentPathDebugVisualizationMode.None;
 
         public int SamplesPerPixel = 1;
-        public int SurfaceBounces = 2;
-        public int ReflectionBounces = 3;
+        public int SurfaceBounces = 3;
+        public int ReflectionBounces = 4;
         public int TransmissionBounces = 4;
-        public int RussianRouletteStart = 3;
+        [Tooltip("First eligible scattering vertex. The first camera hit is 1. At or above the path budget roulette is disabled.")]
+        public int RussianRouletteStart = 1;
+        public PathRouletteTiming RouletteTiming = PathRouletteTiming.EarlySecondary;
+        [Tooltip("Reduce diffuse continuation from Russian Roulette Start. Surface Bounces must exceed that depth.")]
+        public bool DistanceRoulette = true;
+        [Min(0f)] public float DistanceRouletteNear = 2f;
+        [Min(0f)] public float DistanceRouletteFar = 10f;
+        [Range(0f, .5f)] public float DistanceRouletteStrength = .25f;
         public bool IsEnvironmentNee = true;
         public int LightNeeRisCandidates = 1;
         public bool IsEmissiveSurfelNee = false;

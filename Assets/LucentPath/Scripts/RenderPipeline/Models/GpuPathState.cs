@@ -8,12 +8,12 @@ namespace LucentPath.Rendering
     internal struct GpuPathState
     {
         public Vector3 RayOrigin;
-        public uint Flags;
+        public uint FlagsMediumPendingRoulette;
         public Vector3 RayDirection;
         public float MaxDistance;
         public float PrevBsdfPdf;
-        public float MediumInstanceId;
-        public uint PackedCounts;
+        public float PathLength;
+        public uint CountsRouletteCorrection;
         public uint ThroughputXY;
         public uint ThroughputZTintX;
         public uint TintYZ;

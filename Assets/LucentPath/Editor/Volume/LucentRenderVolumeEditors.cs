@@ -142,11 +142,18 @@ namespace LucentPath.Editor.Volume
             EditorGUILayout.IntSlider(path.FindPropertyRelative(nameof(PathTracingSettings.SurfaceBounces)), 1, 16);
             EditorGUILayout.IntSlider(path.FindPropertyRelative(nameof(PathTracingSettings.ReflectionBounces)), 1, 16);
             EditorGUILayout.IntSlider(path.FindPropertyRelative(nameof(PathTracingSettings.TransmissionBounces)), 1, 16);
+            EditorGUILayout.IntSlider(path.FindPropertyRelative(nameof(PathTracingSettings.RussianRouletteStart)), 1, 17);
+            EditorGUILayout.PropertyField(path.FindPropertyRelative(nameof(PathTracingSettings.RouletteTiming)));
+            EditorGUILayout.PropertyField(path.FindPropertyRelative(nameof(PathTracingSettings.DistanceRoulette)));
+            EditorGUILayout.PropertyField(path.FindPropertyRelative(nameof(PathTracingSettings.DistanceRouletteNear)));
+            EditorGUILayout.PropertyField(path.FindPropertyRelative(nameof(PathTracingSettings.DistanceRouletteFar)));
+            EditorGUILayout.PropertyField(path.FindPropertyRelative(nameof(PathTracingSettings.DistanceRouletteStrength)));
+            EditorGUILayout.HelpBox("Use total path length in world units. Far must exceed Near. Vertex 1 is the first camera hit. Stronger reduction can increase noise.", MessageType.Info);
         }
 
         protected override void DrawSceneOverride()
         {
-            EditorGUILayout.HelpBox("Bounce limits switch at 50% effective Volume weight. A change restarts the camera's lighting history.", MessageType.Info);
+            EditorGUILayout.HelpBox("Light paths switch at 50% effective Volume weight. Changes to effective settings restart lighting history. For distance roulette, Surface Bounces must exceed Russian Roulette Start and Far must exceed Near.", MessageType.Info);
             base.DrawSceneOverride();
         }
     }

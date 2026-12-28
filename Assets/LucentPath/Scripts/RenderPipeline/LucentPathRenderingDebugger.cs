@@ -93,6 +93,17 @@ namespace LucentPath.Rendering
             AddValue(panel, "Samples Per Pixel", info => info.Settings.SamplesPerPixel);
             AddValue(panel, "Bounces (Surface / Reflection / Transmission)", info =>
                 $"{info.Settings.SurfaceBounces} / {info.Settings.ReflectionBounces} / {info.Settings.TransmissionBounces}");
+            AddValue(panel, "Russian Roulette Start", info => info.Settings.RussianRouletteStart);
+            AddValue(panel, "Roulette Timing", info => info.Settings.RouletteTiming.ToString());
+            AddValue(panel, "Distance Roulette", info =>
+            {
+                var range = info.Settings.DistanceRoulette;
+                if (range.z <= 0f)
+                    return "Off";
+                if (info.Settings.SurfaceBounces <= info.Settings.RussianRouletteStart)
+                    return "Outside surface bounce budget";
+                return $"{range.x:g4} – {range.y:g4} units at {range.z:P1}";
+            });
             AddValue(panel, "Native Late Passes (Surface / Reflection / Transmission)", info =>
                 info.ActiveReconstruction == "DLSS Ray Reconstruction" ? "Bypassed by Ray Reconstruction" :
                     $"{info.Settings.SurfaceAtrousIterations - 1} / {info.Settings.ReflectionAtrousIterations - 1} / {info.Settings.TransmissionAtrousIterations - 1}");

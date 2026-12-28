@@ -183,7 +183,7 @@ GpuStoredHit PackShadingHit(GpuSurfaceHit hit, SurfaceData surface, uint2 pixel,
 }
 #endif
 
-void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit surfaceHit, uint probeDistance, bool directOnly)
+void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit surfaceHit, uint probeDistance, bool directOnly, bool primaryLighting = false)
 {
     if (!IsPathActive(state) || state.depth >= state.maxBouncesForPath)
         return;
@@ -196,6 +196,10 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
         SetPathActive(state, false);
         return;
     }
+
+    state.throughput *= state.pendingRouletteCorrection;
+    state.rouletteCorrection *= state.pendingRouletteCorrection;
+    state.pendingRouletteCorrection = 1.0;
 
     Ray ray = GetPathRay(state);
     SurfaceData surface = GetSurface(surfaceHit, ray);
@@ -216,11 +220,11 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 #if !defined(LUCENT_PATH_SHADE_ADVANCE_ONLY)
     uint signalKind = GetPathSignalKind(state);
 
-    if (canSampleDirect && (state.depth != 0u || _PathPlane == PATH_PLANE_MAIN || _PathPlane == PATH_PLANE_UNSPLIT))
+    if (canSampleDirect && (directOnly || state.depth != 0u || _PathPlane == PATH_PLANE_MAIN || _PathPlane == PATH_PLANE_UNSPLIT))
     {
         bool separateDistant = _SeparateDistantLighting != 0 && _DistantLightCount == 1;
         float3 distantLighting;
-        if (state.depth == 0u && signalKind == PATH_SIGNAL_SURFACE)
+        if (primaryLighting)
         {
             float3 surfaceContribution;
             float3 reflectionContribution;
@@ -232,7 +236,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 #endif
             if (separateDistant)
                 _ShadowGuide2[pixel].yzw += state.throughput * distantLighting;
-            AccumulateFrameSurfaceSignal(pixel, state.throughput * surfaceContribution, state.depth);
+            AccumulateFrameSurfaceSignal(pixel, state, state.throughput * surfaceContribution);
             AccumulateFrameReflectionSignal(pixel, state, state.throughput * reflectionContribution);
             AccumulateFrameTransmissionSignal(pixel, state, state.throughput * transmissionContribution);
 #if defined(LUCENT_PATH_GUIDING_DEPOSIT)
@@ -257,7 +261,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
             if (separateTransmission)
             {
                 float3 combined = localDirect + distantLighting;
-                float scale = IndirectClampScale(state.throughput * combined, state.depth, IndirectCapTransmission(pixel));
+                float scale = IndirectClampScale(state.throughput * combined, state.depth, IndirectCapTransmission(pixel) * state.rouletteCorrection);
                 _ShadowGuide2[pixel].yzw += state.throughput * distantLighting * scale;
                 AddFrameTransmissionSignalRaw(pixel, state.throughput * localDirect * scale);
                 localDirect = combined;
@@ -281,6 +285,7 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
     if (directOnly)
         return;
 
+    state.pathLength += hit.t;
     bool isPreviousVertexScattering = state.depth > 0u && WasPreviousBounceSpecular(state) == false;
     bool previousEnvNee = HadEnvNeeAtPrevVertex(state);
     bool previousSurfelNee = HadSurfelNeeAtPrevVertex(state);
@@ -308,7 +313,8 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
 
             float3 sssScale = walk.throughput * (_SubsurfaceIntensity * subsurfaceWeight / subsurfaceProbability);
             state.throughput *= sssScale;
-            SetPathSubsurfaceMediumState(state, entryInstanceId, walk.traveledDistance, walk.transportMode);
+            state.pathLength += distance(surface.position, walk.exitPosition);
+            SetPathSubsurfaceMediumState(state, walk.traveledDistance, walk.transportMode);
 
             float3 exitDirWorld = SafeNormalize(walk.exitDirection, float3(0.0, 1.0, 0.0));
             Ray sssExitRay;
@@ -411,17 +417,36 @@ void LightAdvanceBody(uint2 pixel, inout PathState state, Hit hit, GpuSurfaceHit
         state.dielectricDepth = dielectricFrontFace ? surface.transmissionDepth : 1.0;
     }
 
-    if (state.depth >= (uint) _RussianRouletteStart)
+    uint vertexIndex = state.depth + 1u;
+    bool earlyRoulette = _DistanceRoulette.w >= 1.0 && (state.depth > 0u ||
+        (_DistanceRoulette.w >= 2.0 && (sampleFlags & BXDF_FLAG_DIFFUSE) != 0u));
+    if (vertexIndex >= (uint)_RussianRouletteStart && vertexIndex < state.maxBouncesForPath &&
+        (state.flags & PATH_FLAG_STOCHASTIC_SCATTER) != 0u && !forcedDelta && !isDelta &&
+        (sampleFlags & BXDF_FLAG_SPECULAR) == 0u && !dielectricTransmission && !IsInsideDielectricVolume(state))
     {
-        state.flags |= PATH_FLAG_STOCHASTIC_SCATTER;
-        float p = clamp(Max3(state.throughput), 0.05, 0.95);
-        if (GetBounceRouletteSample(pathSample, state.depth) > p)
+        float dimness = saturate(0.85 - sqrt(max(0.0, ComputeLuminance(state.throughput))));
+        float depthPenalty = max(0.0, (float)vertexIndex / (float)state.maxBouncesForPath - 0.4);
+        float survival = 1.0 - saturate(dimness * dimness + depthPenalty);
+        if (_DistanceRoulette.z > 0.0 && GetPathSignalKind(state) == PATH_SIGNAL_SURFACE &&
+            !IsPrimaryTransmissionSurface(state) && (sampleFlags & (BXDF_FLAG_DIFFUSE | BXDF_FLAG_TRANSMISSION)) == BXDF_FLAG_DIFFUSE)
         {
-            SetPathActive(state, false);
-            return;
+            float ramp = smoothstep(_DistanceRoulette.x, _DistanceRoulette.y, state.pathLength);
+            survival *= 1.0 - _DistanceRoulette.z * ramp;
         }
-
-        state.throughput /= p;
+        survival = max(0.05, survival);
+        bool stop = GetBounceRouletteSample(pathSample, state.depth) < 1.0 - survival;
+        if (earlyRoulette)
+        {
+            if (stop)
+            {
+                SetPathActive(state, false);
+                return;
+            }
+            state.throughput /= survival;
+            state.rouletteCorrection /= survival;
+        }
+        else
+            state.pendingRouletteCorrection = stop ? 0.0 : rcp(survival);
     }
 
     bool isNeeTransparentTransmission = isPreviousVertexScattering && isDelta && (sampleFlags & BXDF_FLAG_TRANSMISSION) != 0u && (sampleFlags & BXDF_FLAG_SPECULAR) != 0u;

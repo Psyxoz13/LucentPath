@@ -262,10 +262,8 @@ namespace LucentPath.Rendering
                 BounceMaxDistanceProperty,
                 Mathf.Max(_pipelineResources.Asset.PathTracingSettings.MaxBounceDistance, .001f));
 
-            cmd.SetComputeIntParam(
-                compute,
-                RussianRouletteStartProperty,
-                Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.RussianRouletteStart));
+            cmd.SetComputeIntParam(compute, RussianRouletteStartProperty, state.FrameSettings.RussianRouletteStart);
+            cmd.SetComputeVectorParam(compute, DistanceRouletteProperty, state.FrameSettings.DistanceRoulette);
 
             cmd.SetComputeFloatParam(compute, DirectIntensityProperty, _pipelineResources.Asset.PathTracingSettings.DirectIntensity);
             cmd.SetComputeFloatParam(compute, SurfaceBiasProperty, _pipelineResources.Asset.PathTracingSettings.SurfaceBias);
@@ -494,10 +492,8 @@ namespace LucentPath.Rendering
                 BounceMaxDistanceProperty,
                 Mathf.Max(_pipelineResources.Asset.PathTracingSettings.MaxBounceDistance, .001f));
 
-            cmd.SetRayTracingIntParam(
-                shader,
-                RussianRouletteStartProperty,
-                Mathf.Max(1, _pipelineResources.Asset.PathTracingSettings.RussianRouletteStart));
+            cmd.SetRayTracingIntParam(shader, RussianRouletteStartProperty, state.FrameSettings.RussianRouletteStart);
+            cmd.SetRayTracingVectorParam(shader, DistanceRouletteProperty, state.FrameSettings.DistanceRoulette);
 
             cmd.SetRayTracingFloatParam(shader, DirectIntensityProperty, _pipelineResources.Asset.PathTracingSettings.DirectIntensity);
             cmd.SetRayTracingFloatParam(shader, SurfaceBiasProperty, _pipelineResources.Asset.PathTracingSettings.SurfaceBias);

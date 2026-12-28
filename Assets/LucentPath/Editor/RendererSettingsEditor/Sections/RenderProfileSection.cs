@@ -135,7 +135,7 @@ namespace LucentPath.EditorUi.RendererSettings
         private sealed class LightPathDefaultsCard : RendererSettingsEditorCardBase
         {
             public LightPathDefaultsCard(LucentPathRendererSettingsEditor editor)
-                : base(editor, "Light Paths", "Bounce limits by signal.")
+                : base(editor, "Light Paths", "Bounce limits by signal. Configure distance roulette under Integrator → Path Termination.")
             {
             }
 

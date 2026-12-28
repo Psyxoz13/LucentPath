@@ -22,6 +22,7 @@ namespace LucentPath.Rendering
         public static readonly int SurfaceBouncesProperty = Shader.PropertyToID("_SurfaceBounces");
         public static readonly int ReflectionBouncesProperty = Shader.PropertyToID("_ReflectionBounces");
         public static readonly int TransmissionBouncesProperty = Shader.PropertyToID("_TransmissionBounces");
+        public static readonly int DistanceRouletteProperty = Shader.PropertyToID("_DistanceRoulette");
         public static readonly int RussianRouletteStartProperty = Shader.PropertyToID("_RussianRouletteStart");
         public static readonly int EnvNeeEnabledProperty = Shader.PropertyToID("_EnvNeeEnabled");
         public static readonly int LightNeeRisCandidatesProperty = Shader.PropertyToID("_LightNeeRisCandidates");

@@ -89,7 +89,12 @@ MonoBehaviour:
     SurfaceBounces: 3
     ReflectionBounces: 4
     TransmissionBounces: 4
-    RussianRouletteStart: 2
+    RussianRouletteStart: 1
+    RouletteTiming: 1
+    DistanceRoulette: 1
+    DistanceRouletteNear: 2
+    DistanceRouletteFar: 10
+    DistanceRouletteStrength: 0.25
     IsEnvironmentNee: 1
     LightNeeRisCandidates: 1
     IsEmissiveSurfelNee: 0

@@ -237,6 +237,7 @@ int _SurfaceBounces;
 int _ReflectionBounces;
 int _TransmissionBounces;
 int _RussianRouletteStart;
+float4 _DistanceRoulette;
 int _FlipY;
 int _HasValidHistory;
 int _MaxHistoryLength;

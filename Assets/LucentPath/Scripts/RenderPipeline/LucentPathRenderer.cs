@@ -1036,7 +1036,14 @@ namespace LucentPath.Rendering
                     hash = HashHelper.AppendHash(hash, settings.SurfaceBounces);
                     hash = HashHelper.AppendHash(hash, settings.ReflectionBounces);
                     hash = HashHelper.AppendHash(hash, settings.TransmissionBounces);
-                    hash = HashHelper.AppendHash(hash, path.RussianRouletteStart);
+                    hash = HashHelper.AppendHash(hash, settings.RussianRouletteStart);
+                    hash = HashHelper.AppendHash(hash, settings.DistanceRoulette.w);
+                    if (settings.DistanceRoulette.z > 0f)
+                    {
+                        hash = HashHelper.AppendHash(hash, settings.DistanceRoulette.x);
+                        hash = HashHelper.AppendHash(hash, settings.DistanceRoulette.y);
+                        hash = HashHelper.AppendHash(hash, settings.DistanceRoulette.z);
+                    }
                     hash = HashHelper.AppendHash(hash, path.MaxLights);
                     hash = HashHelper.AppendHash(hash, path.MaxBounceDistance);
                     hash = HashHelper.AppendHash(hash, path.SurfaceBias);

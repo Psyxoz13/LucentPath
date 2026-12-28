@@ -11,6 +11,9 @@ namespace LucentPath.Rendering
         public readonly int SurfaceBounces;
         public readonly int ReflectionBounces;
         public readonly int TransmissionBounces;
+        public readonly int RussianRouletteStart;
+        public readonly Vector4 DistanceRoulette;
+        public PathRouletteTiming RouletteTiming => (PathRouletteTiming)(int)DistanceRoulette.w;
         public readonly int SurfaceAtrousIterations;
         public readonly int ReflectionAtrousIterations;
         public readonly int TransmissionAtrousIterations;
@@ -43,6 +46,16 @@ namespace LucentPath.Rendering
             SurfaceBounces = lightPaths?.SurfaceBounces.Resolve(path.SurfaceBounces) ?? Mathf.Max(1, path.SurfaceBounces);
             ReflectionBounces = lightPaths?.ReflectionBounces.Resolve(path.ReflectionBounces) ?? Mathf.Max(1, path.ReflectionBounces);
             TransmissionBounces = lightPaths?.TransmissionBounces.Resolve(path.TransmissionBounces) ?? Mathf.Max(1, path.TransmissionBounces);
+            RussianRouletteStart = lightPaths?.RussianRouletteStart.Resolve(path.RussianRouletteStart) ?? Mathf.Max(1, path.RussianRouletteStart);
+            var timing = lightPaths?.RouletteTiming.overrideState == true ? lightPaths.RouletteTiming.value : path.RouletteTiming;
+            var enabled = lightPaths?.DistanceRoulette.overrideState == true ? lightPaths.DistanceRoulette.value : path.DistanceRoulette;
+            var near = lightPaths?.DistanceRouletteNear.overrideState == true ? lightPaths.DistanceRouletteNear.value : path.DistanceRouletteNear;
+            var far = lightPaths?.DistanceRouletteFar.overrideState == true ? lightPaths.DistanceRouletteFar.value : path.DistanceRouletteFar;
+            var strength = lightPaths?.DistanceRouletteStrength.overrideState == true ? lightPaths.DistanceRouletteStrength.value : path.DistanceRouletteStrength;
+            near = Mathf.Max(0f, near);
+            DistanceRoulette = enabled && strength > 0f && far > near && float.IsFinite(far)
+                ? new Vector4(near, far, Mathf.Min(strength, .5f), (float)timing)
+                : new Vector4(0f, 0f, 0f, (float)timing);
             SurfaceAtrousIterations = ResolveIterations(denoiser?.SurfaceLatePasses, atrous.SurfaceAtrousIterations);
             ReflectionAtrousIterations = ResolveIterations(denoiser?.ReflectionLatePasses, atrous.ReflectionAtrousIterations);
             TransmissionAtrousIterations = ResolveIterations(denoiser?.TransmissionLatePasses, atrous.TransmissionAtrousIterations);
@@ -59,7 +72,10 @@ namespace LucentPath.Rendering
             TonemapInSceneView = tonemap?.ApplyInSceneView.value == true;
             DebugVisualization = debugVisualization;
             HasLightPathsOverride = lightPaths != null &&
-                (lightPaths.SurfaceBounces.HasOverride || lightPaths.ReflectionBounces.HasOverride || lightPaths.TransmissionBounces.HasOverride);
+                (lightPaths.SurfaceBounces.HasOverride || lightPaths.ReflectionBounces.HasOverride || lightPaths.TransmissionBounces.HasOverride ||
+                 lightPaths.RussianRouletteStart.HasOverride || lightPaths.RouletteTiming.overrideState || lightPaths.DistanceRoulette.overrideState ||
+                 lightPaths.DistanceRouletteNear.overrideState || lightPaths.DistanceRouletteFar.overrideState ||
+                 lightPaths.DistanceRouletteStrength.overrideState);
             HasDenoiserOverride = denoiser != null &&
                 (denoiser.SurfaceLatePasses.HasOverride || denoiser.ReflectionLatePasses.HasOverride || denoiser.TransmissionLatePasses.HasOverride);
         }

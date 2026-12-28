@@ -1,5 +1,6 @@
 #pragma raytracing DXRLucentPathPass
 #pragma target 6.5
+#pragma multi_compile_local _ LUCENT_NEE_SINGLE_ANALYTIC
 #pragma max_recursion_depth 1
 #define LUCENT_DXR_ONLY 1
 #define LUCENT_PATH_DXR_AVAILABLE 1
@@ -697,7 +698,8 @@ void DxrClassifyCoverage(bool writeOwners)
     }
     hasEdge = hasEdge || ownerMismatch;
     float4 owners = -2.0;
-    if (coverageEdge)
+    bool isolated = _EnableCheckerboard != 0 && hasEdge && shadingOwner >= 0.0 && !axialSupport;
+    if (coverageEdge && (writeOwners || (!ownerMismatch && !isolated && (onDiagonal || shadingOwner >= 0.0))))
         owners = DxrTraceCoverage(pixel, size);
     if (writeOwners)
         _TaaSubpixelOwnersWrite[pixel] = owners;
@@ -706,7 +708,6 @@ void DxrClassifyCoverage(bool writeOwners)
 
     bool mixed = ownerMismatch || (hasEdge && any(owners != centerOwner));
     float coverage = dot(float4(owners == shadingOwner), float4(1.0, 1.0, 1.0, 1.0));
-    bool isolated = _EnableCheckerboard != 0 && hasEdge && shadingOwner >= 0.0 && !axialSupport;
     bool thin = ownerMismatch || isolated || (mixed && coverage <= float(_AdaptiveThinCoverage));
     if (!onDiagonal && (!thin || shadingOwner < 0.0))
     {
@@ -1047,6 +1048,26 @@ void DxrResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState state, R
     if (!ApplyHitVolumeAttenuation(hit, state))
         return;
 
+    bool terminal = state.depth >= state.maxBouncesForPath || state.pendingRouletteCorrection == 0.0;
+    uint signalKind = GetPathSignalKind(state);
+    bool needsGuide = signalKind == PATH_SIGNAL_REFLECTION
+        ? (_ReflectionHitDistance[pixelIndex] <= 0.0 || ReflectionGuideIsSky(pixelIndex) ||
+            (_PathPlane == PATH_PLANE_SECOND_DELTA_REFLECTION && state.depth == 2u))
+        : signalKind == PATH_SIGNAL_TRANSMISSION && _TransmissionHitDistance[pixelIndex] <= 0.0;
+    if (!needsGuide)
+    {
+        GpuMaterialRow row = LoadLucentMaterialRow(surfaceHit.materialIndex);
+        bool needsProbe = !terminal && _SubsurfaceEnabled != 0 && row.subsurfaceColorWeight.w > 1e-4;
+        if (!needsProbe && all(row.emissionFactorMetalness.rgb == 0.0))
+        {
+            if (terminal)
+                SetPathActive(state, false);
+            else
+                _HitGBuffer[pathIndex] = PackStoredHit(surfaceHit);
+            return;
+        }
+    }
+
     SurfaceData surface = GetSurface(surfaceHit, ray);
     AppendEmissiveSurfel(surface, surfaceHit.instanceId);
     uint stableId = surfaceHit.instanceId;
@@ -1054,7 +1075,7 @@ void DxrResolveBounce(uint2 pixelIndex, uint pathIndex, inout PathState state, R
     ResolveSurfaceTerminal(pixelIndex, ray, surface, stableId, historyVersion, GetSurfaceHitFlags(surfaceHit), state);
     DxrResolveRearReflectionExit(pixelIndex, pathIndex, surface, state);
 
-    if (state.depth >= state.maxBouncesForPath)
+    if (terminal)
         SetPathActive(state, false);
 
     if (IsPathActive(state))
@@ -1277,22 +1298,34 @@ void RayGenSecondDeltaReflectionPlane()
     StorePathState(pathIndex, state);
 }
 
-void EvaluateDirectLighting(uint2 pixel, uint pathIndex, PathState state)
+void EvaluateDirectLighting(uint2 pixel, uint pathIndex, PathState state, bool primary)
 {
     GpuSurfaceHit surfaceHit = UnpackStoredHit(_HitGBuffer[pathIndex]);
     Hit hit = CreateEmptyHit();
     hit.didHit = 1u;
     hit.t = surfaceHit.t;
-    LightAdvanceBody(pixel, state, hit, surfaceHit, 0u, true);
+    LightAdvanceBody(pixel, state, hit, surfaceHit, 0u, true, primary);
 }
 
 [shader("raygeneration")]
 void RayGenPrimaryLighting()
 {
-    uint pathIndex = _ActivePathIndices[DispatchRaysIndex().x];
-    uint2 pixel = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
+    uint2 pixel = DispatchRaysIndex().xy;
+    uint pathIndex;
+    if (_UseCompactPaths != 0)
+    {
+        pathIndex = _ActivePathIndices[pixel.x];
+        pixel = uint2(pathIndex % (uint)_Width, pathIndex / (uint)_Width);
+    }
+    else
+    {
+        pathIndex = GetPathIndex(pixel);
+        if (!HasActivePath(pathIndex))
+            return;
+    }
     PathState state = UnpackPathState(_PathStates[pathIndex]);
-    EvaluateDirectLighting(pixel, pathIndex, state);
+    state.depth = 0u;
+    EvaluateDirectLighting(pixel, pathIndex, state, true);
 }
 
 [shader("raygeneration")]
@@ -1314,7 +1347,7 @@ void RayGenCoverageLighting()
             return;
     }
 
-    EvaluateDirectLighting(pixel, pathIndex, UnpackPathState(_PathStates[pathIndex]));
+    EvaluateDirectLighting(pixel, pathIndex, UnpackPathState(_PathStates[pathIndex]), false);
 }
 
 [shader("raygeneration")]

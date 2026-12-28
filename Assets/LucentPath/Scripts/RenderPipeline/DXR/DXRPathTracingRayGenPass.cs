@@ -1,3 +1,4 @@
+using LucentPath.Rendering.Settings;
 using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.Rendering;
@@ -349,6 +350,8 @@ namespace LucentPath.Rendering
                 cmd.SetRayTracingMatrixParam(shader, "_ViewMatrix", viewMatrix);
                 cmd.SetRayTracingMatrixParam(shader, "_PrevViewMatrix", prevViewMatrix);
                 cmd.SetRayTracingShaderPass(shader, "RayTracing");
+                var singleAnalytic = _resources.Asset.PathTracingSettings.LightNeeRisCandidates <= 1;
+                cmd.SetKeyword(shader, new LocalKeyword(shader, "LUCENT_NEE_SINGLE_ANALYTIC"), singleAnalytic);
 
                 var shadeActive = _resources.ShadeAdvance.Compute != null;
                 var compactActive = shadeActive && _resources.CompactPaths.Compute != null && _resources.ClearPathArgs.Compute != null;
@@ -379,8 +382,7 @@ namespace LucentPath.Rendering
                     var waveNee = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_WAVE_ENVIRONMENT");
                     cmd.SetKeyword(_resources.ShadeNee.Compute, waveNee, true);
                     var singleAnalyticCandidate = new LocalKeyword(_resources.ShadeNee.Compute, "LUCENT_NEE_SINGLE_ANALYTIC");
-                    cmd.SetKeyword(_resources.ShadeNee.Compute, singleAnalyticCandidate,
-                        _resources.Asset.PathTracingSettings.LightNeeRisCandidates <= 1);
+                    cmd.SetKeyword(_resources.ShadeNee.Compute, singleAnalyticCandidate, singleAnalytic);
                     _kernels.BindPathTracingResources(cmd, state, _resources.ShadeNee);
                     _kernels.BindPathTracingResources(cmd, state, _resources.ShadeAdvance);
                     cmd.SetComputeIntParam(_resources.ShadeAdvance.Compute, PathReusePairDistanceProperty, pathReuseActive ? PathReusePairDistance : 0);
@@ -723,14 +725,15 @@ namespace LucentPath.Rendering
                 cmd.EndSample(_pathReuseMarker);
             }
 
-            var rouletteStart = Mathf.Max(1, _resources.Asset.PathTracingSettings.RussianRouletteStart);
+            int compactBounce = state.FrameSettings.RouletteTiming == PathRouletteTiming.AfterNextHit
+                ? 0 : Mathf.Max(2, state.FrameSettings.RussianRouletteStart);
             for (var bounce = firstBounce; bounce <= dispatchBounces; bounce++)
             {
                 cmd.BeginSample(_intersectMarker);
 
                 if (compactActive)
                 {
-                    if (bounce - 1 == rouletteStart && _resources.CompactSurvivingPaths.Compute != null)
+                    if (bounce == compactBounce && bounce < dispatchBounces && _resources.CompactSurvivingPaths.Compute != null)
                         DispatchSurvivingPaths(cmd, state, shader, shadeGroupsX, shadeGroupsY);
                     else
                         cmd.DispatchRays(shader, "RayGenMain", state.DispatchArgsBuffer, 0);
@@ -799,7 +802,7 @@ namespace LucentPath.Rendering
             if (!compactActive)
             {
                 cmd.DisableShaderKeyword("LUCENT_SHADE_SIMPLE");
-                cmd.DispatchRays(shader, "RayGenCoverageLighting", (uint)state.Width, (uint)state.Height, 1);
+                cmd.DispatchRays(shader, primary ? "RayGenPrimaryLighting" : "RayGenCoverageLighting", (uint)state.Width, (uint)state.Height, 1);
                 DXRKernelLibrary.DispatchCompute(cmd, advance, shadeGroupsX, shadeGroupsY);
                 return;
             }

@@ -9,7 +9,7 @@ namespace LucentPath.EditorUi.RendererSettings
             : base(
                 editor,
                 "Firefly Suppression",
-                "Hard luminance clamp on indirect (bounce >= 1) lighting contributions, per signal, applied before accumulation and denoising. Native without DLSS uses the first value of each LUT at every history age.")
+                "Limits indirect luminance before roulette compensation. Lower limits can darken highlights. Zero disables the limit for that signal.")
         { }
 
         public override void BuildUiToolkit(RendererSettingsEditorContext context, VisualElement parent)

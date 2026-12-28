@@ -29,8 +29,10 @@ struct PathState
     float prevBsdfPdf;
     float guideRoughness;
     float primaryReflectionRoughness;
+    float rouletteCorrection;
+    float pendingRouletteCorrection;
     float mediumKind;
-    float mediumInstanceId;
+    float pathLength;
     float mediumDistance;
     float mediumTransportMode;
     uint maxBouncesForPath;
@@ -44,7 +46,7 @@ struct PackedPathState
     float3 rayDirection;
     float maxDistance;
     float prevBsdfPdf;
-    float mediumInstanceId;
+    float pathLength;
     uint packedCounts;
     uint throughputXY;
     uint throughputZTintX;
@@ -72,15 +74,17 @@ PackedPathState PackPathState(PathState state)
 {
     PackedPathState packed;
     packed.rayOrigin = state.rayOrigin;
-    packed.flags = state.flags;
+    packed.flags = state.flags | (f32tof16(state.pendingRouletteCorrection) << 16);
     packed.rayDirection = state.rayDirection;
     packed.maxDistance = state.maxDistance;
     packed.prevBsdfPdf = state.prevBsdfPdf;
-    packed.mediumInstanceId = state.mediumInstanceId;
+    packed.pathLength = state.pathLength;
 
     uint mediumKindBit = state.mediumKind == PATH_MEDIUM_KIND_SUBSURFACE ? 1u : 0u;
     uint transportBit = state.mediumTransportMode != 0.0 ? 1u : 0u;
-    packed.packedCounts = (state.depth & 0xffu) | ((state.maxBouncesForPath & 0xffu) << 8) | (mediumKindBit << 16) | (transportBit << 17);
+    packed.flags |= (mediumKindBit << 14) | (transportBit << 15);
+    packed.packedCounts = (state.depth & 0xffu) | ((state.maxBouncesForPath & 0xffu) << 8) |
+        (f32tof16(min(state.rouletteCorrection, 65504.0)) << 16);
 
     packed.throughputXY = LucentPackHalf2(state.throughput.x, state.throughput.y);
     packed.throughputZTintX = LucentPackHalf2(state.throughput.z, state.dielectricTint.x);
@@ -94,16 +98,18 @@ PathState UnpackPathState(PackedPathState packed)
 {
     PathState state;
     state.rayOrigin = packed.rayOrigin;
-    state.flags = packed.flags;
+    state.flags = packed.flags & 0x3fffu;
+    state.pendingRouletteCorrection = LucentUnpackHalfHi(packed.flags);
+    state.rouletteCorrection = LucentUnpackHalfHi(packed.packedCounts);
     state.rayDirection = packed.rayDirection;
     state.maxDistance = packed.maxDistance;
     state.prevBsdfPdf = packed.prevBsdfPdf;
-    state.mediumInstanceId = packed.mediumInstanceId;
+    state.pathLength = packed.pathLength;
 
     state.depth = packed.packedCounts & 0xffu;
     state.maxBouncesForPath = (packed.packedCounts >> 8) & 0xffu;
-    state.mediumKind = ((packed.packedCounts >> 16) & 1u) != 0u ? PATH_MEDIUM_KIND_SUBSURFACE : PATH_MEDIUM_KIND_NONE;
-    state.mediumTransportMode = (float)((packed.packedCounts >> 17) & 1u);
+    state.mediumKind = ((packed.flags >> 14) & 1u) != 0u ? PATH_MEDIUM_KIND_SUBSURFACE : PATH_MEDIUM_KIND_NONE;
+    state.mediumTransportMode = (float)((packed.flags >> 15) & 1u);
 
     state.throughput = float3(LucentUnpackHalfLo(packed.throughputXY), LucentUnpackHalfHi(packed.throughputXY), LucentUnpackHalfLo(packed.throughputZTintX));
     state.dielectricTint = float3(LucentUnpackHalfHi(packed.throughputZTintX), LucentUnpackHalfLo(packed.tintYZ), LucentUnpackHalfHi(packed.tintYZ));
@@ -235,7 +241,9 @@ PathState CreateInactivePathState()
     state.guideRoughness = 1.0;
     state.primaryReflectionRoughness = 1.0;
     state.mediumKind = PATH_MEDIUM_KIND_NONE;
-    state.mediumInstanceId = 0.0;
+    state.pathLength = 0.0;
+    state.rouletteCorrection = 1.0;
+    state.pendingRouletteCorrection = 1.0;
     state.mediumDistance = 0.0;
     state.mediumTransportMode = 0.0;
     state.maxBouncesForPath = 1u;
@@ -286,10 +294,9 @@ void SetPathInsideDielectric(inout PathState state, bool inside)
         state.flags &= ~PATH_FLAG_INSIDE_DIELECTRIC;
 }
 
-void SetPathSubsurfaceMediumState(inout PathState state, uint instanceId, float traveledDistance, uint transportMode)
+void SetPathSubsurfaceMediumState(inout PathState state, float traveledDistance, uint transportMode)
 {
     state.mediumKind = PATH_MEDIUM_KIND_SUBSURFACE;
-    state.mediumInstanceId = (float)instanceId;
     state.mediumDistance = max(traveledDistance, 0.0);
     state.mediumTransportMode = (float)transportMode;
 }
@@ -479,9 +486,9 @@ void AddFrameSurfaceSignalRaw(uint2 pixel, float3 value)
     _FrameSurfaceSignalSum[pixel] = current;
 }
 
-void AccumulateFrameSurfaceSignal(uint2 pixel, float3 value, uint depth)
+void AccumulateFrameSurfaceSignal(uint2 pixel, PathState state, float3 value)
 {
-    AddFrameSurfaceSignalRaw(pixel, ClampToCap(value, depth, IndirectCapSurface(pixel)));
+    AddFrameSurfaceSignalRaw(pixel, ClampToCap(value, state.depth, IndirectCapSurface(pixel) * state.rouletteCorrection));
 }
 
 void AccumulateFrameEmission(uint2 pixel, PathState state, float3 value);
@@ -504,7 +511,7 @@ void MarkFramePrimaryEmission(uint2 pixel)
 
 void AccumulateFrameReflectionSignal(uint2 pixel, PathState state, float3 value)
 {
-    value = ClampToCap(value, state.depth, IndirectCapReflection(pixel));
+    value = ClampToCap(value, state.depth, IndirectCapReflection(pixel) * state.rouletteCorrection);
     if (IsPrimaryReflectionSurface(state))
     {
         float4 currentReflection = _FrameReflectionSignalSum[pixel];
@@ -525,7 +532,7 @@ void AddFrameTransmissionSignalRaw(uint2 pixel, float3 value)
 
 void AccumulateFrameTransmissionSignal(uint2 pixel, PathState state, float3 value)
 {
-    AddFrameTransmissionSignalRaw(pixel, ClampToCap(value, state.depth, IndirectCapTransmission(pixel)));
+    AddFrameTransmissionSignalRaw(pixel, ClampToCap(value, state.depth, IndirectCapTransmission(pixel) * state.rouletteCorrection));
 }
 
 void AccumulateFrameSignal(uint2 pixel, PathState state, uint signalKind, float3 value)
@@ -535,7 +542,7 @@ void AccumulateFrameSignal(uint2 pixel, PathState state, uint signalKind, float3
     else if (signalKind == PATH_SIGNAL_TRANSMISSION)
         AccumulateFrameTransmissionSignal(pixel, state, value);
     else
-        AccumulateFrameSurfaceSignal(pixel, value, state.depth);
+        AccumulateFrameSurfaceSignal(pixel, state, value);
 }
 
 void AccumulateFrameEmission(uint2 pixel, PathState state, float3 value)
